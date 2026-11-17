@@ -4,9 +4,6 @@ import {
     Interaction,
     Message,
     } from 'discord.js';
-import {
-    VoiceConnection,
- } from '@discordjs/voice';
 import { config } from './config';
 import commands from './commands';
 import { deployCommands } from './deploy-commands';
@@ -114,28 +111,25 @@ client.on("interactionCreate", async (interaction) => {
     }
 });
 
-const voiceConnections = new Map<string, VoiceConnection>();
-client.on('voiceStateUpdate', (oldState, newState) => {
+// Leave the voice channel once no humans remain in it
+client.on('voiceStateUpdate', (_oldState, newState) => {
     const guildId = newState.guild.id;
-    const voiceConnection = voiceConnections.get(guildId);
+    const voiceConnection = connectionManagerInstance.voiceConnections.get(guildId)?.voiceConnection;
     const voiceChannelId = voiceConnection?.joinConfig.channelId;
+    if (!voiceChannelId)
+        return;
 
-    if (voiceChannelId) {
-        const channel = newState.guild.channels.cache.get(voiceChannelId);
+    const channel = newState.guild.channels.cache.get(voiceChannelId);
+    if (!channel?.isVoiceBased())
+        return;
 
-        logger.debug(`Voice state update: channel=${newState.channel?.id}, voiceChannelId=${voiceChannelId}`);
-        if (channel && channel.isVoiceBased()) {
-            const membersInChannel = channel.members.size;
+    const humansInChannel = channel.members.filter(member => !member.user.bot).size;
+    logger.debug(`Voice state update in guild ${guildId}: ${humansInChannel} human(s) in channel`);
+    if (humansInChannel > 0)
+        return;
 
-            logger.debug(`Members in channel: ${membersInChannel}`);
-            // If the bot is the only member in the channel, disconnect
-            if (membersInChannel === 1) {
-                voiceConnection.destroy();
-                voiceConnections.delete(guildId);
-                logger.info(`Disconnected from empty voice channel in guild ${guildId}`);
-            }
-        }
-    }
+    connectionManagerInstance.disconnect(guildId);
+    logger.info(`Disconnected from empty voice channel in guild ${guildId}`);
 });
 
 client.on('messageCreate', async (message: Message) => {
