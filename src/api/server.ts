@@ -1,5 +1,6 @@
 import express, { Request, Response, NextFunction } from 'express';
 import cors from 'cors';
+import { timingSafeEqual } from 'crypto';
 import { createServer } from 'http';
 import { Server as SocketIOServer } from 'socket.io';
 import ConnectionManager from '../ConnectionManager';
@@ -13,28 +14,32 @@ let io: SocketIOServer;
  * API Authentication middleware
  * Validates the shared secret in the Authorization header
  */
-function authMiddleware(req: Request, res: Response, next: NextFunction): void {
-    const authHeader = req.headers.authorization;
-    const expectedSecret = process.env.BOT_API_SECRET;
+const createAuthMiddleware = (secret: string) => {
+    const expected = Buffer.from(`Bearer ${secret}`);
 
-    if (!expectedSecret) {
-        logger.warn('BOT_API_SECRET not configured - API is unprotected');
+    return (req: Request, res: Response, next: NextFunction): void => {
+        const provided = Buffer.from(req.headers.authorization ?? '');
+        const authorized = provided.length === expected.length && timingSafeEqual(provided, expected);
+        if (!authorized) {
+            res.status(401).json({ success: false, error: 'Unauthorized' } as ApiResponse);
+            return;
+        }
+
         next();
-        return;
-    }
-
-    if (!authHeader || authHeader !== `Bearer ${expectedSecret}`) {
-        res.status(401).json({ success: false, error: 'Unauthorized' } as ApiResponse);
-        return;
-    }
-
-    next();
-}
+    };
+};
 
 /**
- * Start the API server
+ * Start the API server. Refuses to start without BOT_API_SECRET so the
+ * control API is never exposed unauthenticated.
  */
 export function startApiServer(connManager: ConnectionManager, port: number = 3001): void {
+    const secret = process.env.BOT_API_SECRET;
+    if (!secret) {
+        logger.warn('BOT_API_SECRET not set - control API disabled (bot still runs)');
+        return;
+    }
+
     connectionManager = connManager;
 
     const app = express();
@@ -53,7 +58,7 @@ export function startApiServer(connManager: ConnectionManager, port: number = 30
         origin: process.env.WEB_URL || 'http://localhost:3000',
     }));
     app.use(express.json());
-    app.use(authMiddleware);
+    app.use(createAuthMiddleware(secret));
 
     // Health check endpoint
     app.get('/health', (_req: Request, res: Response) => {
