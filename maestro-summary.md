@@ -26,7 +26,7 @@
 - **Build:** `tsc` (`npm run build`), **dev:** `nodemon` (`npm start`), **prod:** `node dist/index.js`
 - **Tests:** Jest + ts-jest (`npm test`), with a `coverage/` dir present
 - **Package Manager:** npm
-- **Linting/Formatting:** none
+- **Linting/Formatting:** ESLint 9 + typescript-eslint + @stylistic (no Prettier: it can't keep single-statement bodies on their own line)
 
 ## Project Structure
 ```
@@ -57,11 +57,10 @@ Maestro/
 - API endpoints: `/health`, `/guilds`, `/state/:guildId`, `/music/:guildId/:action`, `/effects/...`, `/state/:guildId/apply`
 
 ### Known Issues
-- The youtube and spotify tests hit the network and download real audio (~30s, ~39MB PCM cache).
 
 ### Tech Debt
 - Types are duplicated by hand between the bot (`src/types/api.ts`) and the web app (`lib/botApi.ts`)
-- No ESLint/Prettier
+- 9 explicit `any` types (lint warnings)
 
 ## Improvement Opportunities
 
@@ -78,8 +77,8 @@ Maestro/
 - [ ] Socket.IO events are unauthenticated (read-only). Fix with per-user tokens when maestro-web resumes.
 - [x] Replaced deprecated `ephemeral` / `ready` (2026-11-17)
 - [x] Leaves an empty voice channel after a 2-minute grace period (`EMPTY_CHANNEL_TIMEOUT_MS`)
-- [ ] Add ESLint + Prettier aligned with `Jarvis/config/coding-styles.yaml`
-- [ ] Split network tests out of the default `npm test`
+- [x] ESLint (typescript-eslint + @stylistic) mirrors coding-styles; `npm run lint` / `lint:fix`. 9 `any` warnings left.
+- [x] `npm test` is offline (~3s); `npm run test:integration` runs network tests; `test:all` runs both
 - [ ] Share the API types with maestro-web; finish the dashboard (parked)
 
 ## Environment & Configuration
@@ -89,16 +88,15 @@ Maestro/
 - External binaries: yt-dlp (via youtube-dl-exec) and ffmpeg (ffmpeg-static)
 
 ## Testing
-- 139 Jest tests in 5 suites, all passing as of 2026-11-16 (`npm test`, ~30s, needs network)
+- `npm test`: 116 offline tests (~3s). `npm run test:integration`: 23 network tests (~30s). All passing as of 2026-11-17.
 
 ## Deployment
 - No deployment config found. Running it is manual (`npm run build && npm run start:prod`).
 
 ## Next Steps (Prioritized)
-1. Create `.env` and approve install scripts; do a live smoke test in Discord
-2. API auth fail-closed; ephemeral deprecation
-3. Linting and formatting
-4. maestro-web (parked)
+1. Plan features (likely spanning the bot and maestro-web)
+2. Socket.IO auth when the web work resumes
+3. Type the remaining `any`s as code is touched
 
 ---
 **Usage:** `Based on maestro-summary.md: [task]. Follow Jarvis/config/coding-styles.yaml`
