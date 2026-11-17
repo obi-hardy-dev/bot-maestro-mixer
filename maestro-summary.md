@@ -57,14 +57,9 @@ Maestro/
 - API endpoints: `/health`, `/guilds`, `/state/:guildId`, `/music/:guildId/:action`, `/effects/...`, `/state/:guildId/apply`
 
 ### Known Issues
-- No `.env` yet: copy `.env.example` and fill in. `config.ts` throws without DISCORD_TOKEN and DISCORD_CLIENT_ID.
-- npm blocks install scripts until approved, so @discordjs/opus, ffmpeg-static and youtube-dl-exec haven't run theirs. Run `npm approve-scripts ...` then `npm rebuild`.
-- `convertToPcm` in `utils/youtube.ts` spawns `ffmpeg` from PATH rather than using ffmpeg-static.
-- If `BOT_API_SECRET` is unset, the API runs unauthenticated (it only logs a warning).
 - The youtube and spotify tests hit the network and download real audio (~30s, ~39MB PCM cache).
 
 ### Tech Debt
-- `ephemeral: true` is deprecated in discord.js 14 (use `flags: MessageFlags.Ephemeral`)
 - Types are duplicated by hand between the bot (`src/types/api.ts`) and the web app (`lib/botApi.ts`)
 - No ESLint/Prettier
 
@@ -78,9 +73,11 @@ Maestro/
 - [x] Fixed the empty-channel auto-disconnect (now uses ConnectionManager and ignores bots)
 
 ### Next
-- [ ] Approve install scripts; use ffmpeg-static in `convertToPcm`
-- [ ] Require `BOT_API_SECRET` (fail closed)
-- [ ] Replace deprecated `ephemeral` replies
+- [x] Approved install scripts; bundled ffmpeg-static used everywhere (2026-11-17)
+- [x] API refuses to start without `BOT_API_SECRET`; constant-time auth check (2026-11-17)
+- [ ] Socket.IO events are unauthenticated (read-only). Fix with per-user tokens when maestro-web resumes.
+- [x] Replaced deprecated `ephemeral` / `ready` (2026-11-17)
+- [x] Leaves an empty voice channel after a 2-minute grace period (`EMPTY_CHANNEL_TIMEOUT_MS`)
 - [ ] Add ESLint + Prettier aligned with `Jarvis/config/coding-styles.yaml`
 - [ ] Split network tests out of the default `npm test`
 - [ ] Share the API types with maestro-web; finish the dashboard (parked)
