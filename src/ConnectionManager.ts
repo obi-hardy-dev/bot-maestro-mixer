@@ -1,8 +1,10 @@
-import { VoiceConnection, VoiceConnectionStatus, entersState, joinVoiceChannel } from "@discordjs/voice"
+import { DiscordGatewayAdapterCreator, VoiceConnection, VoiceConnectionStatus, entersState, joinVoiceChannel } from "@discordjs/voice"
 import { Guild, VoiceBasedChannel } from "discord.js";
 import DynamicAudioMixer from "./AudioMixer";
 import MusicPlayer from "./MusicPlayer";
 import SoundEffectManager from "./SoundEffectManager";
+import logger from "./utils/logger";
+import { GuildState } from "./types/api";
 
 export type Connection = {
     voiceConnection: VoiceConnection | undefined,
@@ -22,8 +24,8 @@ class ConnectionManager {
     getGuild(guild: Guild) : Connection {
         let connection = this.voiceConnections.get(guild.id);
         if(!connection){
-            console.log(`connection create`);
-            connection = { 
+            logger.debug(`Creating connection for guild: ${guild.id}`);
+            connection = {
                 guild: guild,
                 musicPlayer: new MusicPlayer(guild.id),
                 effectPlayer: new SoundEffectManager(guild.id),
@@ -40,7 +42,7 @@ class ConnectionManager {
             connection = this.getGuild(guild);
         }
         if(!connection?.voiceConnection){
-            console.log(`voice connection create`);
+            logger.debug(`Creating voice connection for guild: ${guild.id}`);
             const voiceConnection = this.createConnection(voiceChannel);
             voiceConnection.on(VoiceConnectionStatus.Disconnected, async () => {
                 try {
@@ -51,7 +53,7 @@ class ConnectionManager {
                     // Seems to be reconnecting to a new channel - ignore disconnect
                 } catch (error) {
                     // Seems to be a real disconnect which SHOULDN'T be recovered from
-                    console.log(`disconnected from ${guild.id} `);
+                    logger.info(`Disconnected from guild: ${guild.id}`);
                     this.disconnect(guild.id);
                 }
             });
@@ -62,13 +64,13 @@ class ConnectionManager {
             connection.mixer.on('song-done', () => {
                 if(connection?.musicPlayer.loop)
                     connection?.musicPlayer.play();
-                else 
+                else
                     connection?.musicPlayer.next();
             });
             connection.mixer.on("silence-timeout", () => {
-                console.log("Timeout from silence")
+                logger.info(`Silence timeout - disconnecting from guild: ${guild.id}`);
                 this.disconnect(guild.id);
-            })
+            });
         }
 
         return connection;
@@ -76,16 +78,15 @@ class ConnectionManager {
 
     disconnect(id: string) {
         const connection = this.voiceConnections.get(id);
-    
+
         if(!connection) throw new Error("No connection to disconnect");
 
         connection.mixer?.destroy();
         try {
             connection.voiceConnection?.destroy();
         }
-        catch(error)
-        {
-            console.error(error);
+        catch(error) {
+            logger.error(`Error destroying voice connection: ${error instanceof Error ? error.message : error}`);
         }
         connection.voiceConnection = undefined;
         connection.mixer = undefined;
@@ -95,7 +96,7 @@ class ConnectionManager {
         const connection = joinVoiceChannel({
             channelId: voiceChannel.id,
             guildId: voiceChannel.guild.id,
-            adapterCreator: voiceChannel!.guild!.voiceAdapterCreator,
+            adapterCreator: voiceChannel.guild.voiceAdapterCreator as DiscordGatewayAdapterCreator,
         });
 
         // Add new 'Disconnected' listener
@@ -116,10 +117,61 @@ class ConnectionManager {
 
     getConnection(id: string) : Connection {
         const connection = this.voiceConnections.get(id);
-    
+
         if(!connection) throw new Error("No connection for server");
-        
+
         return connection;
+    }
+
+    /**
+     * Get the full state of a guild for API
+     */
+    getGuildState(guildId: string): GuildState | null {
+        const connection = this.voiceConnections.get(guildId);
+        if (!connection) {
+            return null;
+        }
+
+        return {
+            guildId: guildId,
+            connected: connection.voiceConnection !== undefined,
+            voiceChannelId: connection.voiceConnection?.joinConfig?.channelId ?? undefined,
+            music: connection.musicPlayer.getState(),
+            effects: connection.effectPlayer.getState(),
+        };
+    }
+
+    /**
+     * Apply state from API (for loading soundscapes)
+     */
+    applyGuildState(guildId: string, state: Partial<GuildState>): boolean {
+        const connection = this.voiceConnections.get(guildId);
+        if (!connection) {
+            return false;
+        }
+
+        if (state.music) {
+            connection.musicPlayer.setState(state.music);
+        }
+        if (state.effects) {
+            connection.effectPlayer.setState(state.effects);
+        }
+
+        return true;
+    }
+
+    /**
+     * Get all connected guild IDs
+     */
+    getConnectedGuildIds(): string[] {
+        return Array.from(this.voiceConnections.keys());
+    }
+
+    /**
+     * Check if a guild has an active connection
+     */
+    hasConnection(guildId: string): boolean {
+        return this.voiceConnections.has(guildId);
     }
 
 }

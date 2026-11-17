@@ -26,6 +26,7 @@ import {
     save,
     showcontrols,
     clear,
+    clearcache,
 } from './management'
 
 export default {
@@ -53,6 +54,7 @@ export default {
     load,
     save,
     showcontrols,
-    clear
+    clear,
+    clearcache,
 }
 

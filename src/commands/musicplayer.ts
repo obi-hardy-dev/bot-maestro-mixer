@@ -1,10 +1,17 @@
 import { CommandInteraction,
-    GuildMember, 
-    SlashCommandBuilder, 
-    VoiceBasedChannel, } from "discord.js";
+    GuildMember,
+    SlashCommandBuilder,
+    VoiceBasedChannel,
+    ActionRowBuilder,
+    ButtonBuilder,
+    ButtonStyle,
+    MessageActionRowComponentBuilder,
+    ButtonInteraction,
+    ComponentType, } from "discord.js";
 import { connectionManagerInstance as connectionManager } from "../index"
 import { CreateTrack } from "../Track"
 import { getOptionValue, getConnection } from "../utils/Interaction";
+import { isSpotifyUrl, spotifyToYouTube, SpotifyToYouTubeResult } from "../utils/spotify";
 
 
 function getVoiceBasedChannel(interaction: CommandInteraction) : VoiceBasedChannel {
@@ -16,21 +23,122 @@ function getVoiceBasedChannel(interaction: CommandInteraction) : VoiceBasedChann
     return channel;
 }
 
+/**
+ * Handle Spotify URL by searching YouTube and showing confirmation buttons
+ */
+async function handleSpotifyUrl(
+    interaction: CommandInteraction,
+    spotifyUrl: string,
+    action: 'play' | 'add'
+): Promise<void> {
+    await interaction.deferReply();
+
+    try {
+        const result = await spotifyToYouTube(spotifyUrl);
+
+        if (!result.youtubeResult) {
+            await interaction.editReply({
+                content: `Could not find "${result.spotifyTrack.artist} - ${result.spotifyTrack.title}" on YouTube. Try a different track or use a YouTube URL directly.`,
+            });
+            return;
+        }
+
+        // Create confirmation buttons
+        const row = new ActionRowBuilder<MessageActionRowComponentBuilder>()
+            .addComponents(
+                new ButtonBuilder()
+                    .setCustomId(`spotify_confirm_${action}`)
+                    .setLabel('Yes, play this')
+                    .setStyle(ButtonStyle.Success),
+                new ButtonBuilder()
+                    .setCustomId('spotify_cancel')
+                    .setLabel('Cancel')
+                    .setStyle(ButtonStyle.Secondary),
+            );
+
+        const response = await interaction.editReply({
+            content: `**Spotify Track:** ${result.spotifyTrack.artist} - ${result.spotifyTrack.title}\n` +
+                `**Found on YouTube:** ${result.youtubeResult.title}\n` +
+                `${result.youtubeResult.url}\n\n` +
+                `Is this the correct track?`,
+            components: [row],
+        });
+
+        // Wait for button interaction
+        try {
+            const buttonInteraction = await response.awaitMessageComponent({
+                componentType: ComponentType.Button,
+                time: 60000, // 60 seconds timeout
+            }) as ButtonInteraction;
+
+            if (buttonInteraction.customId === `spotify_confirm_${action}`) {
+                const connection = getConnection(interaction);
+                const mplayer = connection.musicPlayer;
+
+                if (action === 'play') {
+                    mplayer.playFromUrl(result.youtubeResult.url);
+                    await buttonInteraction.update({
+                        content: `Playing: ${result.spotifyTrack.artist} - ${result.spotifyTrack.title}\n(via YouTube: ${result.youtubeResult.url})`,
+                        components: [],
+                    });
+                } else {
+                    // For 'add', we need to add to the track list
+                    mplayer.addFromUrl(result.youtubeResult.url);
+                    await buttonInteraction.update({
+                        content: `Added to track list: ${result.spotifyTrack.artist} - ${result.spotifyTrack.title}\n(via YouTube: ${result.youtubeResult.url})`,
+                        components: [],
+                    });
+                }
+            } else {
+                await buttonInteraction.update({
+                    content: 'Cancelled.',
+                    components: [],
+                });
+            }
+        } catch (err) {
+            // Timeout or error
+            await interaction.editReply({
+                content: 'Confirmation timed out. Please try again.',
+                components: [],
+            });
+        }
+    } catch (error) {
+        let errorMsg = "Error processing Spotify URL.";
+        if (error instanceof Error) {
+            errorMsg = error.message;
+        }
+        await interaction.editReply(errorMsg);
+    }
+}
+
 export const playurl = {
     data: new SlashCommandBuilder()
         .setName('playurl')
-        .setDescription('Play a song from a URL')
-        .addStringOption(option => 
+        .setDescription('Play a song from a URL (YouTube or Spotify)')
+        .addStringOption(option =>
             option.setName('url')
-                .setDescription('The URL of the song to play')
+                .setDescription('The URL of the song to play (YouTube or Spotify)')
                 .setRequired(true)),
     async execute(interaction: CommandInteraction) {
         console.log("play from url")
         try{
             const songUrl = getOptionValue<string>(interaction,'url');
+
+            if (!songUrl) {
+                await interaction.reply('Please provide a URL.');
+                return;
+            }
+
+            // Check if it's a Spotify URL
+            if (isSpotifyUrl(songUrl)) {
+                await handleSpotifyUrl(interaction, songUrl, 'play');
+                return;
+            }
+
+            // Regular YouTube/direct URL handling
             const connection = getConnection(interaction);
             const mplayer = connection.musicPlayer;
-            mplayer.playFromUrl(songUrl!);
+            mplayer.playFromUrl(songUrl);
             await interaction.reply(`Playing song from URL: ${songUrl}`);
         }
         catch(error){
@@ -38,7 +146,7 @@ export const playurl = {
             if(error instanceof Error){
                 errorMsg = error.message;
             }
-            await interaction.reply(errorMsg);    
+            await interaction.reply(errorMsg);
         }
     }
 };
@@ -140,14 +248,27 @@ export const stop = {
 export const add = {
     data: new SlashCommandBuilder()
         .setName('add')
-        .setDescription('Add a song from a URL')
-        .addStringOption(option => 
+        .setDescription('Add a song from a URL (YouTube or Spotify)')
+        .addStringOption(option =>
             option.setName('url')
-                .setDescription('The URL of the song to add to queue')
+                .setDescription('The URL of the song to add to queue (YouTube or Spotify)')
                 .setRequired(true)),
     async execute(interaction: CommandInteraction) {
         try{
             const songUrl = getOptionValue<string>(interaction,'url');
+
+            if (!songUrl) {
+                await interaction.reply('Please provide a URL.');
+                return;
+            }
+
+            // Check if it's a Spotify URL
+            if (isSpotifyUrl(songUrl)) {
+                await handleSpotifyUrl(interaction, songUrl, 'add');
+                return;
+            }
+
+            // Regular YouTube/direct URL handling
             const connection = getConnection(interaction);
             const mplayer = connection.musicPlayer;
             mplayer.add(CreateTrack(interaction));
@@ -157,7 +278,7 @@ export const add = {
             if(error instanceof Error) {
                 errorMsg = error.message;
             }
-            await interaction.reply(errorMsg);    
+            await interaction.reply(errorMsg);
         }
     }
 };

@@ -1,8 +1,10 @@
 import { BaseInteraction, CommandInteraction, GuildMember, VoiceBasedChannel } from "discord.js";
 import { Connection } from "../ConnectionManager";
 import { connectionManagerInstance as connectionManager } from "../index"
+import logger from "./logger";
 
 export function getOptionValue<T>(interaction: CommandInteraction, name: string) : T | undefined{
+    if (!interaction.isChatInputCommand()) return undefined;
     const option = interaction.options.get(name);
 
     return option ? option.value as T : undefined;
@@ -26,7 +28,7 @@ export function getConnection(interaction: BaseInteraction) : Connection {
         if(error instanceof Error){
             errorMsg = error.message;
         }
-        console.log(errorMsg);    
+        logger.error(errorMsg);
         throw new Error(errorMsg);
-    } 
+    }
 }

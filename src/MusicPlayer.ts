@@ -1,13 +1,16 @@
-import ytdl from "@distube/ytdl-core";
 import DynamicAudioMixer from "./AudioMixer";
 import { Track } from "./Track";
 import fs from "fs";
+import logger from "./utils/logger";
+import { getVideoInfo } from "./utils/youtube";
+import { MusicPlayerState } from "./types/api";
+import EventEmitter from "events";
 
 export enum MusicType {
     YouTube,
 }
 
-export class MusicPlayer {
+export class MusicPlayer extends EventEmitter {
     guildId: string;
     tracks: Track[];
     player: DynamicAudioMixer | undefined;
@@ -19,6 +22,7 @@ export class MusicPlayer {
 
 
     constructor(guildId: string) {
+        super();
         this.guildId = guildId;
         this.tracks = [];
         this.currentTrack = -1;
@@ -27,20 +31,56 @@ export class MusicPlayer {
         this.isPlaying = false;
     }
 
+    /**
+     * Get current state for API
+     */
+    getState(): MusicPlayerState {
+        const currentTrackData = this.tracks[this.currentTrack];
+        return {
+            tracks: this.tracks.map(t => ({ ...t })),
+            currentTrack: this.currentTrack,
+            isPlaying: this.isPlaying,
+            loop: this.loop,
+            currentTrackInfo: currentTrackData ? {
+                name: currentTrackData.trackName || currentTrackData.name || 'Unknown',
+                url: currentTrackData.url,
+            } : undefined,
+        };
+    }
+
+    /**
+     * Apply state from API (for loading soundscapes)
+     */
+    setState(state: Partial<MusicPlayerState>): void {
+        if (state.tracks !== undefined) {
+            this.tracks = state.tracks.map(t => ({ ...t }));
+            this.length = this.tracks.length;
+        }
+        if (state.currentTrack !== undefined) {
+            this.currentTrack = state.currentTrack;
+        }
+        if (state.loop !== undefined) {
+            this.loop = state.loop;
+        }
+        this.emit('state-change', this.getState());
+    }
+
     remove(trackNum?: number): void {
-        if (!trackNum) trackNum = this.currentTrack;
+        if (trackNum === undefined) trackNum = this.currentTrack;
         this.tracks.splice(trackNum, 1);
+        this.length = this.tracks.length;
+        this.emit('queue-update', this.tracks);
     }
 
     private setInfoFromUrl(url: string, callback: (title: string) => void): void {
-        try {
-            ytdl.getBasicInfo(url).then(info => {
-                callback(info.videoDetails.title);
+        getVideoInfo(url)
+            .then(info => {
+                callback(info.title);
+            })
+            .catch(err => {
+                logger.error(`Error fetching video info: ${err instanceof Error ? err.message : err}`);
+                callback("Unknown");
             });
-        } catch (err) {
-            console.error("Error fetching video info:", err);
-            callback("Unknown");
-        }
     }
 
     add(track: Track): void {
@@ -49,7 +89,24 @@ export class MusicPlayer {
         if (!track.name && track.url) this.setInfoFromUrl(track.url, (title) => { track.trackName = title });
 
         this.tracks.push(track);
+        this.emit('queue-update', this.tracks);
+    }
 
+    addFromUrl(url: string, name?: string): void {
+        const track: Track = {
+            url: url,
+            trackName: name || "Loading...",
+            name: name,
+        };
+
+        this.length++;
+
+        if (!name) {
+            this.setInfoFromUrl(url, (title) => { track.trackName = title });
+        }
+
+        this.tracks.push(track);
+        this.emit('queue-update', this.tracks);
     }
 
     currentlyPlaying(): string {
@@ -67,54 +124,73 @@ export class MusicPlayer {
     }
 
     togglePause(): boolean {
-        if (!this.player) throw Error("Music Player | Unable to pause, no player created");
+        if (!this.player) throw new Error("Music Player | Unable to pause, no player created");
+        if (!this.playingId) throw new Error("Music Player | No track currently playing");
         if (this.isPlaying) {
-            this.isPlaying = this.player!.pauseById(this.playingId!);
+            this.isPlaying = this.player.pauseById(this.playingId);
         }
         else {
-            this.isPlaying = this.player.playById(this.playingId!);
+            this.isPlaying = this.player.playById(this.playingId);
         }
+        this.emit('playback-status', this.isPlaying);
         return this.isPlaying;
     }
 
     playFromUrl(url: string): void {
+        if (!this.player) throw new Error("Music Player | No player available");
         this.playingId = "urltrack";
-        this.player?.addStream(url, "urltrack")
+        this.player.addStream(url, "urltrack");
         this.isPlaying = true;
+        this.emit('track-change', { index: -1, url });
+        this.emit('playback-status', true);
     }
 
     play(trackNum?: number): void {
-        if (trackNum && (trackNum < 0 || trackNum > this.length)) throw Error("Music Player | Track number was not found.");
+        if (!this.player) throw new Error("Music Player | No player available");
+        if (trackNum !== undefined && (trackNum < 0 || trackNum > this.length)) {
+            throw new Error("Music Player | Track number was not found.");
+        }
 
-        console.log(trackNum)
-        if (trackNum && trackNum >= 0) this.currentTrack = trackNum;
+        logger.debug(`Play called with trackNum: ${trackNum}`);
+        if (trackNum !== undefined && trackNum >= 0) this.currentTrack = trackNum;
 
         if (this.currentTrack < 0) return this.prev();
 
-        console.log("play: " + this.currentTrack);
+        logger.debug(`Playing track: ${this.currentTrack}`);
 
         const track = this.tracks[this.currentTrack];
-        if (!track) throw Error("Music Player | No track found");
-        if (this.playingId) this.player?.removeStream(this.playingId);
-        this.player!.addStream(track.url, "track" + track.url)
+        if (!track) throw new Error("Music Player | No track found");
+        if (this.playingId) this.player.removeStream(this.playingId);
+        this.player.addStream(track.url, "track" + track.url);
         this.playingId = "track" + track.url;
         this.isPlaying = true;
+        this.emit('track-change', { index: this.currentTrack, track });
+        this.emit('playback-status', true);
     }
 
     stop() {
         if (this.playingId) this.player?.stopById(this.playingId);
         this.playingId = undefined;
+        this.isPlaying = false;
+        this.emit('playback-status', false);
     }
 
     next(): void {
         const track = this.tracks[this.currentTrack];
         if (track)
             this.player?.removeStream("track" + track.url);
-        console.log(this.currentTrack);
+        logger.debug(`Next track from: ${this.currentTrack}`);
         this.currentTrack++;
         if (this.currentTrack >= this.tracks.length) this.currentTrack = 0;
 
-        this.play(this.currentTrack);
+        // Only play if there are tracks in the queue
+        if (this.tracks.length > 0) {
+            this.play(this.currentTrack);
+        } else {
+            this.isPlaying = false;
+            this.playingId = undefined;
+            logger.debug("No more tracks to play");
+        }
     }
 
     prev(): void {
@@ -126,7 +202,14 @@ export class MusicPlayer {
             this.currentTrack = 0;
         }
 
-        this.play(this.currentTrack);
+        // Only play if there are tracks in the queue
+        if (this.tracks.length > 0) {
+            this.play(this.currentTrack);
+        } else {
+            this.isPlaying = false;
+            this.playingId = undefined;
+            logger.debug("No tracks to play");
+        }
     }
 
     clear() {

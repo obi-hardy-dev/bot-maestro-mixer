@@ -1,34 +1,71 @@
 import DynamicAudioMixer from "./AudioMixer";
 import fs from "fs";
+import logger from "./utils/logger";
+import { EffectManagerState, SoundEffectState } from "./types/api";
+import EventEmitter from "events";
 
 type SoundEffect = {
-    name: string, 
+    name: string,
     url: string,
     loop: boolean,
     isPlaying: boolean,
 }
 
-class SoundEffectManager {
+class SoundEffectManager extends EventEmitter {
     guildId: string;
     effects: SoundEffect[];
     player: DynamicAudioMixer | undefined;
 
     constructor(guildId: string){
+        super();
         this.guildId = guildId;
         this.effects = [];
     }
 
+    /**
+     * Get current state for API
+     */
+    getState(): EffectManagerState {
+        return {
+            effects: this.effects.map(e => ({
+                name: e.name,
+                url: e.url,
+                loop: e.loop,
+                isPlaying: e.isPlaying,
+            })),
+        };
+    }
+
+    /**
+     * Apply state from API (for loading soundscapes)
+     */
+    setState(state: Partial<EffectManagerState>): void {
+        if (state.effects !== undefined) {
+            this.effects = state.effects.map(e => ({
+                name: e.name,
+                url: e.url,
+                loop: e.loop,
+                isPlaying: false, // Don't auto-play on load
+            }));
+        }
+        this.emit('state-change', this.getState());
+    }
+
 
     add(url: string, name: string, loop: boolean = false){
-        
-        const soundEffect = { url: url, name: name, loop: loop } as SoundEffect;
-
+        const soundEffect = { url: url, name: name, loop: loop, isPlaying: false } as SoundEffect;
         this.effects.push(soundEffect);
+        this.emit('effects-update', this.getState());
     }
 
     remove(name: string) : SoundEffect[] {
-        const idx = this.effects.findIndex((effect) => effect.name == name);
-        return this.effects.splice(idx,1);
+        const idx = this.effects.findIndex((effect) => effect.name === name);
+        if (idx === -1) {
+            throw new Error("Effect Manager | Effect not found");
+        }
+        const removed = this.effects.splice(idx, 1);
+        this.emit('effects-update', this.getState());
+        return removed;
     }
 
     isCurrentlyPlaying(name: string) : boolean {
@@ -40,52 +77,64 @@ class SoundEffectManager {
             `${i+1}: ${e.name} - ${e.url} ${e.isPlaying && 'is playing'} ${e.loop && 'will loop'}`)
     }
 
-    playFromUrl(url: string, loop: boolean = false) : void {        
-        const effect = { url: url, loop: loop } as SoundEffect; 
-        this.player!.addStream(effect.url, "effect" + effect.name, loop)
+    playFromUrl(url: string, loop: boolean = false) : void {
+        if (!this.player) throw new Error("Effect Manager | No player available");
+        const effect = { url: url, loop: loop, name: url } as SoundEffect;
+        this.player.addStream(effect.url, "effect" + effect.name, loop);
     }
 
     play(name: string) : void {
-        const effect = this.effects.filter((effect) => effect.name === name)[0];
-        if(!effect) throw new Error('Effect not found');
+        if (!this.player) throw new Error("Effect Manager | No player available");
+        const effect = this.effects.find((effect) => effect.name === name);
+        if (!effect) throw new Error("Effect Manager | Effect not found");
+        logger.info(`SoundEffectManager.play - name: ${name}, url: ${effect.url}, loop: ${effect.loop}`);
         effect.isPlaying = true;
-        this.player!.addStream(effect.url, "effect" + effect.name, effect.loop)
-        
+        this.player.addStream(effect.url, "effect" + effect.name, effect.loop);
+        this.emit('effect-started', { name: effect.name, url: effect.url });
     }
 
     toggleLoop(name: string) : boolean{
-        const se = this.effects.filter((effect) => effect.name == name)[0];
-        if(!se) throw Error("Effect Manager | Effect not found");
-        
+        const se = this.effects.find((effect) => effect.name === name);
+        if (!se) throw new Error("Effect Manager | Effect not found");
+
         se.loop = !se.loop;
         return se.loop;
     }
 
     stop(name: string) {
-        const se = this.effects.filter((effect) => effect.name == name)[0];
-        console.log(se);
-        if(se?.isPlaying){
-            console.log("stopping: " + name);
-            this.player!.stopById("effect"+name);
+        if (!this.player) throw new Error("Effect Manager | No player available");
+        const se = this.effects.find((effect) => effect.name === name);
+        if (!se) {
+            logger.warn(`Effect not found: ${name}`);
+            return;
+        }
+        if (se.isPlaying) {
+            logger.debug(`Stopping effect: ${name}`);
+            this.player.stopById("effect" + name);
             se.isPlaying = false;
+            this.emit('effect-stopped', { name: se.name });
         }
     }
-    togglePause(name: string) : boolean{
-        if(!this.player) throw Error("Effect Manager | Unable to pause, no player created");
-        
-        const se = this.effects.filter((effect) => effect.name == name)[0];
 
-        if(se.isPlaying){
-            se.isPlaying = this.player!.pauseById("effect"+name);
+    togglePause(name: string) : boolean{
+        if (!this.player) throw new Error("Effect Manager | Unable to pause, no player created");
+
+        const se = this.effects.find((effect) => effect.name === name);
+        if (!se) throw new Error("Effect Manager | Effect not found");
+
+        if (se.isPlaying) {
+            se.isPlaying = this.player.pauseById("effect" + name);
         }
-        else{
-            se.isPlaying = this.player.playById("effect"+name);
+        else {
+            se.isPlaying = this.player.playById("effect" + name);
         }
+        this.emit('playback-status', { name: se.name, isPlaying: se.isPlaying });
         return se.isPlaying;
     }
 
     clear() {
         this.effects = [];
+        this.emit('effects-update', this.getState());
     }
 
     // Save the current state to a JSON file

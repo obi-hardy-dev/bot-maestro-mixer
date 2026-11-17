@@ -1,23 +1,59 @@
 import { AudioPlayerStatus, createAudioPlayer, createAudioResource, StreamType, VoiceConnection, } from '@discordjs/voice';
 import { Readable, Transform, TransformCallback, } from 'stream';
-import { spawn } from 'child_process';
+import { spawn, ChildProcess } from 'child_process';
 import EventEmitter from 'events';
-import ytdl from '@distube/ytdl-core';
+import { getAudioStreamReliable, isYouTubeUrl } from './utils/youtube';
+import logger from './utils/logger';
+
+interface FetchResult {
+    stream: Readable;
+    isPcm: boolean;
+}
+
+/**
+ * Fetches audio stream from URL.
+ * For YouTube URLs: Downloads file first (cached), converts to PCM, then streams from local file.
+ * For direct URLs: Fetches directly via HTTP (needs ffmpeg conversion).
+ */
+async function fetchAudioStream(url: string): Promise<FetchResult> {
+    logger.info(`fetchAudioStream called with URL: ${url}`);
+    logger.info(`Is YouTube URL: ${isYouTubeUrl(url)}`);
+
+    if (isYouTubeUrl(url)) {
+        // Use yt-dlp to download first, convert to PCM, then stream from file
+        // The stream is already raw PCM - no ffmpeg needed during playback!
+        logger.info(`Using yt-dlp download for YouTube URL`);
+        const stream = await getAudioStreamReliable(url);
+        return { stream, isPcm: true };
+    } else {
+        // For direct audio URLs (mp3, wav, etc.), fetch directly
+        // These still need ffmpeg to convert to PCM
+        logger.info(`Fetching direct audio URL: ${url}`);
+        const response = await fetch(url);
+        logger.info(`Fetch response status: ${response.status}`);
+        if (!response.ok || !response.body) {
+            throw new Error(`Failed to fetch audio stream: ${response.status}`);
+        }
+        return { stream: Readable.fromWeb(response.body as any), isPcm: false };
+    }
+}
 
 const MB = 1024 * 1024;
 class AudioBuffer {
     private buffer: Buffer;
     private maxSize: number;
     private isFull: boolean;
-    private sourceStream: Readable;
+    private sourceStream: Readable | null;
     private readyToFlush: boolean;
     private isPaused: boolean;
     public done: boolean;
     private dataSentInSec: number;
     private lastProcessedTime: bigint | undefined;
     private timeProcessedInSec: number;
+    private lastHeartbeat: number = 0;
+    private id: string = 'unknown';
 
-    constructor(sourceStream: Readable, maxSize: number = MB * 10) {
+    constructor(sourceStream: Readable, maxSize: number = MB * 10, id?: string) {
         this.buffer = Buffer.alloc(0);
         this.maxSize = maxSize;
         this.isFull = false;
@@ -27,13 +63,26 @@ class AudioBuffer {
         this.sourceStream = sourceStream;
         this.readyToFlush = false;
         this.done = false;
+        this.id = id || 'unknown';
+        const streamId = this.id;
+
         this.sourceStream.on("end", () => {
+            logger.info(`Source stream ended for ${streamId}, buffer length: ${this.buffer.length}`);
             this.readyToFlush = true;
             this.isFull = false;
+        });
+
+        this.sourceStream.on("error", (error) => {
+            logger.error(`Source stream error for ${streamId}: ${error.message}`);
+        });
+
+        this.sourceStream.on("close", () => {
+            logger.debug(`Source stream closed for ${streamId}`);
         });
     }
 
     append(data: Buffer) {
+        if (!this.sourceStream) return;
         this.buffer = Buffer.concat([this.buffer, data]);
         if (this.buffer.length + data.length > this.maxSize * 0.5 || this.dataSentInSec > this.timeProcessedInSec + 1) {
             this.isFull = true;
@@ -46,11 +95,24 @@ class AudioBuffer {
         if (this.isPaused) return undefined;
         const now = process.hrtime.bigint();
 
+        // Log heartbeat every 60 seconds
+        const currentMinute = Math.floor(this.dataSentInSec / 60);
+        if (currentMinute > this.lastHeartbeat) {
+            this.lastHeartbeat = currentMinute;
+            const bufferKB = (this.buffer.length / 1024).toFixed(1);
+            logger.info(`[${this.id}] Heartbeat: ${currentMinute}min played, buffer: ${bufferKB}KB, readyToFlush: ${this.readyToFlush}, done: ${this.done}, isFull: ${this.isFull}`);
+        }
+
+        // Warn if buffer is getting low (under 1MB and not flushing)
+        if (this.buffer.length < MB && !this.readyToFlush && !this.done) {
+            logger.warn(`[${this.id}] Buffer underrun warning: only ${(this.buffer.length / 1024).toFixed(1)}KB remaining`);
+        }
+
 
         if (size > this.buffer.length) {
             if (this.readyToFlush) {
                 const flush = this.buffer.subarray(0, size);
-                console.log(this.buffer.length);
+                logger.debug(`Flushing buffer: ${this.buffer.length} bytes`);
                 this.buffer = Buffer.alloc(0);
                 this.done = true;
                 return flush;
@@ -62,7 +124,7 @@ class AudioBuffer {
         this.buffer = this.buffer.subarray(size);
         if (this.isFull && (this.buffer.length <= this.maxSize * 0.5 && this.dataSentInSec < this.timeProcessedInSec + .5)) { // 50% threshold
             this.isFull = false;
-            this.sourceStream.resume();
+            this.sourceStream?.resume();
         }
 
         this.dataSentInSec += (chunk.length / (2 * 2)) / 48000;
@@ -77,15 +139,15 @@ class AudioBuffer {
 
     setPause(pause: boolean): boolean {
         if (this.isPaused === pause) return pause;
-        console.log("pause: " + pause);
+        logger.debug(`Pause: ${pause}`);
         if (pause) {
             this.lastProcessedTime = process.hrtime.bigint();
         }
         else {
             const now = process.hrtime.bigint();
             if (this.lastProcessedTime)
-                console.log(`pause length: ${this.getTimeElapsedInSec(this.lastProcessedTime, now)}`);
-            this.sourceStream.resume();
+                logger.debug(`Pause length: ${this.getTimeElapsedInSec(this.lastProcessedTime, now)}s`);
+            this.sourceStream?.resume();
             this.lastProcessedTime = now;
         }
         return this.isPaused = pause;
@@ -104,11 +166,9 @@ class AudioBuffer {
         this.setPause(true);
         this.buffer = Buffer.alloc(0);
 
-        this.sourceStream.removeAllListeners("end");
-
         this.done = true;
         this.readyToFlush = false;
-        this.sourceStream = null as any; // Using 'null as any' to satisfy TypeScript's type checking.
+        this.sourceStream = null;
         this.lastProcessedTime = undefined;
     }
 }
@@ -172,14 +232,14 @@ export class AudioMixingTransform extends Transform {
             if (this.silenceInterval) {
                 clearTimeout(this.silenceInterval);
                 this.silenceInterval = undefined;
-                console.log("silencetimeoutcleared");
+                logger.debug("Silence timeout cleared");
             }
             const mix = this.mixChunk(pipes);
             this.push(mix);
         }
         else {
             if (!this.silenceInterval) {
-                console.log("silencetimeoutstarted");
+                logger.debug("Silence timeout started");
                 this.silenceInterval = setTimeout(() => {
                     this.emit("silence-timeout");
                 }, this.silenceTimeout);
@@ -189,7 +249,7 @@ export class AudioMixingTransform extends Transform {
     }
 
     addStream(stream: Readable, identifier: string) {
-        this.buffers.set(identifier, new AudioBuffer(stream));
+        this.buffers.set(identifier, new AudioBuffer(stream, MB * 10, identifier));
 
         stream.on('data', chunk => {
             if (this.buffers.has(identifier)) {
@@ -197,7 +257,7 @@ export class AudioMixingTransform extends Transform {
             }
         });
         stream.on('end', () => {
-            console.log('Stream ended.');
+            logger.debug(`Stream ended: ${identifier}`);
         });
     }
 
@@ -219,8 +279,7 @@ export class AudioMixingTransform extends Transform {
     }
 
     removeStream(name: string, ended = false) {
-        console.log(`removing in transform mixer ` + name);
-        //this.buffers.get(name)?.destroy();
+        logger.debug(`Removing stream from mixer: ${name}`);
         const buffer = this.buffers.get(name);
         if (buffer) {
             buffer.destroy();
@@ -275,7 +334,7 @@ export class AudioMixingTransform extends Transform {
             stream.destroy();
             this.buffers.delete(key);
         }
-        if (error) console.error(error);
+        if (error) logger.error(`AudioMixingTransform error: ${error.message}`);
         super.destroy(error);
         return this;
     }
@@ -283,6 +342,7 @@ export class AudioMixingTransform extends Transform {
 
 class DynamicAudioMixer extends EventEmitter {
     private streams = new Map<string, { url: string, loop: boolean }>();
+    private ffmpegProcesses = new Map<string, ChildProcess>();
     private mixer: AudioMixingTransform;
     constructor() {
         super();
@@ -293,7 +353,8 @@ class DynamicAudioMixer extends EventEmitter {
         this.mixer.on("streamdelete", (id: string, ended: boolean) => {
             const stream = this.streams.get(id);
 
-            console.log("delete ", stream);
+            logger.debug(`Stream deleted: ${id}`);
+            this.killFfmpeg(id);
             this.streams.delete(id);
             if (ended && id.includes("track")) this.emit('song-done', stream?.loop);
             else if (ended && stream?.loop) {
@@ -301,11 +362,20 @@ class DynamicAudioMixer extends EventEmitter {
             }
         });
         this.mixer.on('error', (error) => {
-            console.error(`Error in mixer :`, error);
+            logger.error(`Error in mixer: ${error.message}`);
         });
         this.mixer.on('close', () => {
-            console.error(`Close in mixer :`);
+            logger.debug("Mixer closed");
         });
+    }
+
+    private killFfmpeg(id: string): void {
+        const ffmpeg = this.ffmpegProcesses.get(id);
+        if (ffmpeg) {
+            ffmpeg.kill('SIGTERM');
+            this.ffmpegProcesses.delete(id);
+            logger.debug(`Killed ffmpeg process for: ${id}`);
+        }
     }
 
     connect(voiceConnection: VoiceConnection): DynamicAudioMixer {
@@ -315,13 +385,13 @@ class DynamicAudioMixer extends EventEmitter {
             player.play(resource);
             voiceConnection.subscribe(player);
             voiceConnection.on('error', (error) => {
-                console.error(`Voice connection errror`, error);
+                logger.error(`Voice connection error: ${error.message}`);
             });
             player.on(AudioPlayerStatus.Idle, () => {
-                console.log("Idleing mixer")
+                logger.debug("Mixer idling");
             });
             player.on('error', (error) => {
-                console.error(`Error on player `, error);
+                logger.error(`Audio player error: ${error.message}`);
             });
         }
 
@@ -356,46 +426,121 @@ class DynamicAudioMixer extends EventEmitter {
             throw new Error('Maximum number of streams reached');
         }
 
-        const stream = ytdl(url, { filter: 'audioonly', quality: 'lowestaudio', highWaterMark: 32 * 1024 * 1024 },);
-        const ffmpeg = spawn('ffmpeg', [
-            '-i', 'pipe:0',
-            '-f', 's16le',
-            '-ar', '48000',
-            '-ac', '2',
-            'pipe:1',
-        ]);
+        // Kill any existing ffmpeg process for this id before creating new one
+        this.killFfmpeg(id);
 
-        stream.pipe(ffmpeg.stdin)
-        stream.on('error', (error) => {
-            console.error(`Error in stream :`, error);
-            const stream = this.streams.get(id);
+        logger.info(`DynamicAudioMixer.addStream called - id: ${id}, url: ${url}, loop: ${loop}`);
 
-            this.removeStream(id);
-            this.addStream(stream!.url, id, stream!.loop)
-        });
-
-
-        stream.on('close', () => {
-            console.error(`close stream `);
-        });
-
-        this.mixer.addStream(ffmpeg.stdout, id);
+        // Store stream info early so retry logic works
         this.streams.set(id, { url: url, loop: loop });
+
+        const setupStream = (stream: Readable, isPcm: boolean) => {
+            logger.info(`Setting up stream for ${id}, stream readable: ${stream.readable}, isPcm: ${isPcm}`);
+
+            if (isPcm) {
+                // Stream is already raw PCM - pipe directly to mixer (no ffmpeg needed!)
+                logger.info(`Direct PCM streaming for ${id} - no ffmpeg process needed`);
+
+                stream.on('error', (error) => {
+                    logger.error(`Stream error for ${id}: ${error.message}`);
+                });
+
+                stream.on('close', () => {
+                    logger.debug(`Stream closed: ${id}`);
+                });
+
+                this.mixer.addStream(stream, id);
+            } else {
+                // Non-PCM stream - need ffmpeg to convert
+                const ffmpeg = spawn('ffmpeg', [
+                    '-i', 'pipe:0',
+                    '-f', 's16le',
+                    '-ar', '48000',
+                    '-ac', '2',
+                    'pipe:1',
+                ]);
+
+                // Track the ffmpeg process for cleanup
+                this.ffmpegProcesses.set(id, ffmpeg);
+
+                ffmpeg.on('error', (error) => {
+                    logger.error(`FFmpeg error for ${id}: ${error.message}`);
+                });
+
+                ffmpeg.on('exit', (code, signal) => {
+                    logger.info(`FFmpeg exited for ${id} with code ${code}, signal ${signal}`);
+                    this.ffmpegProcesses.delete(id);
+                    // Unpipe stream to prevent EPIPE errors
+                    stream.unpipe(ffmpeg.stdin);
+                });
+
+                // Log ffmpeg stderr for debugging
+                ffmpeg.stderr.on('data', (data) => {
+                    const msg = data.toString().trim();
+                    if (msg && !msg.includes('size=') && !msg.includes('time=')) {
+                        logger.debug(`FFmpeg stderr for ${id}: ${msg}`);
+                    }
+                });
+
+                // Handle EPIPE and other write errors on ffmpeg stdin
+                ffmpeg.stdin.on('error', (error) => {
+                    if (error.message.includes('EPIPE')) {
+                        logger.debug(`FFmpeg stdin closed for ${id} (EPIPE - normal during cleanup)`);
+                    } else {
+                        logger.error(`FFmpeg stdin error for ${id}: ${error.message}`);
+                    }
+                    // Unpipe to stop sending data
+                    stream.unpipe(ffmpeg.stdin);
+                });
+
+                stream.pipe(ffmpeg.stdin);
+
+                stream.on('error', (error) => {
+                    logger.error(`Stream error for ${id}: ${error.message}`);
+                    stream.unpipe(ffmpeg.stdin);
+                });
+
+                stream.on('close', () => {
+                    logger.debug(`Stream closed: ${id}`);
+                });
+
+                // Handle errors on ffmpeg stdout (the output we're reading from)
+                ffmpeg.stdout.on('error', (error) => {
+                    logger.error(`FFmpeg stdout error for ${id}: ${error.message}`);
+                });
+
+                this.mixer.addStream(ffmpeg.stdout, id);
+            }
+        };
+
+        // fetchAudioStream is always async now (downloads file first for YouTube)
+        // Returns { stream, isPcm } to indicate if ffmpeg is needed
+        fetchAudioStream(url)
+            .then(result => setupStream(result.stream, result.isPcm))
+            .catch((error) => {
+                logger.error(`Failed to get audio stream for ${id}: ${error.message}`);
+                this.streams.delete(id);
+            });
     }
 
     removeStream(id: string) {
         //set loop to false so it can be removed
         const s = this.streams.get(id);
         if (s) {
-            s!.loop = false;
-            this.streams.set(id, s)
+            s.loop = false;
+            this.streams.set(id, s);
         }
-        console.log(s);
+        logger.debug(`Removing stream: ${id}`);
+        this.killFfmpeg(id);
         this.mixer.removeStream(id);
     }
 
 
     destroy() {
+        // Kill all ffmpeg processes
+        for (const [id] of this.ffmpegProcesses) {
+            this.killFfmpeg(id);
+        }
         this.mixer.destroy();
         this.streams = new Map<string, { url: string, loop: boolean }>();
     }

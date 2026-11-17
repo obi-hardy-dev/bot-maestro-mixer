@@ -1,11 +1,11 @@
-import { 
-    Client, 
-    GatewayIntentBits, 
-    Interaction, 
+import {
+    Client,
+    GatewayIntentBits,
+    Interaction,
     Message,
     } from 'discord.js';
-import { 
-    VoiceConnection, 
+import {
+    VoiceConnection,
  } from '@discordjs/voice';
 import { config } from './config';
 import commands from './commands';
@@ -13,6 +13,8 @@ import { deployCommands } from './deploy-commands';
 import ConnectionManager from './ConnectionManager';
 import { getConnection } from "./utils/Interaction";
 import { Connection } from "./ConnectionManager";
+import logger from './utils/logger';
+import { startApiServer } from './api/server';
 
 export const connectionManagerInstance = new ConnectionManager();
 
@@ -25,7 +27,11 @@ const client = new Client({
     ]});
 
 client.once('ready', () => {
-    console.log('Maestro is online!');
+    logger.info('Maestro is online!');
+
+    // Start the API server
+    const apiPort = parseInt(process.env.BOT_API_PORT || '3001', 10);
+    startApiServer(connectionManagerInstance, apiPort);
 });
 
 client.on("guildCreate", async (guild) => {
@@ -37,7 +43,7 @@ client.on("guildCreate", async (guild) => {
 client.on('interactionCreate', async (interaction: Interaction) => {
     if (!interaction.isButton()) return;
 
-    console.log("hit");
+    logger.debug(`Button interaction: ${interaction.customId}`);
     const customId = interaction.customId;
     const guild = interaction.guild;
     if (!guild) return;
@@ -91,7 +97,20 @@ client.on("interactionCreate", async (interaction) => {
     }
     const { commandName } = interaction;
     if (commands[commandName as keyof typeof commands]) {
-        commands[commandName as keyof typeof commands].execute(interaction);
+        try {
+            await commands[commandName as keyof typeof commands].execute(interaction);
+        } catch (error) {
+            logger.error(`Command error (${commandName}): ${error instanceof Error ? error.message : error}`);
+            try {
+                if (interaction.replied || interaction.deferred) {
+                    await interaction.followUp({ content: 'An error occurred while executing this command.', ephemeral: true });
+                } else {
+                    await interaction.reply({ content: 'An error occurred while executing this command.', ephemeral: true });
+                }
+            } catch (replyError) {
+                logger.error(`Failed to send error reply: ${replyError instanceof Error ? replyError.message : replyError}`);
+            }
+        }
     }
 });
 
@@ -103,16 +122,17 @@ client.on('voiceStateUpdate', (oldState, newState) => {
 
     if (voiceChannelId) {
         const channel = newState.guild.channels.cache.get(voiceChannelId);
-        
-        console.log(newState.channel?.id, voiceChannelId, channel);
+
+        logger.debug(`Voice state update: channel=${newState.channel?.id}, voiceChannelId=${voiceChannelId}`);
         if (channel && channel.isVoiceBased()) {
-            const membersInChannel = channel.members.size; 
-            
-            console.log(membersInChannel);
+            const membersInChannel = channel.members.size;
+
+            logger.debug(`Members in channel: ${membersInChannel}`);
             // If the bot is the only member in the channel, disconnect
             if (membersInChannel === 1) {
                 voiceConnection.destroy();
                 voiceConnections.delete(guildId);
+                logger.info(`Disconnected from empty voice channel in guild ${guildId}`);
             }
         }
     }
@@ -120,13 +140,15 @@ client.on('voiceStateUpdate', (oldState, newState) => {
 
 client.on('messageCreate', async (message: Message) => {
     if (message.author.bot) return;
-    
+    if (!message.channel.isSendable()) return;
+
     if (message.content.startsWith('!ping')) {
         message.channel.send('Pong!');
     }
- 
+
     if (message.content.startsWith('!maestroupdate')) {
-        await deployCommands({ guildId: message.guild!.id });
+        if (!message.guild) return;
+        await deployCommands({ guildId: message.guild.id });
         message.channel.send('Maestro Commands Updated!');
     }
 });

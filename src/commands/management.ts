@@ -1,10 +1,11 @@
 import { CommandInteraction,
     SlashCommandBuilder,
-    ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageActionRowComponentBuilder, 
+    ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageActionRowComponentBuilder,
     parseEmoji,
     Emoji
 } from "discord.js";
-import { getConnection } from "../utils/Interaction";
+import { getConnection, getOptionValue } from "../utils/Interaction";
+import { clearAllCache, clearCache, extractVideoId } from "../utils/youtube";
 import { execute } from "./ping";
 
 
@@ -98,6 +99,46 @@ export const showcontrols = {
                 errorMsg = error.message;
             }
             await interaction.reply(errorMsg);    
+        }
+    }
+};
+
+export const clearcache = {
+    data: new SlashCommandBuilder()
+        .setName('clearcache')
+        .setDescription('Clear downloaded audio cache to free disk space')
+        .addStringOption(option =>
+            option.setName('url')
+                .setDescription('Optional: Clear cache for specific YouTube URL only')
+                .setRequired(false)),
+    async execute(interaction: CommandInteraction) {
+        try {
+            const urlOption = getOptionValue<string>(interaction, 'url');
+
+            if (urlOption) {
+                const videoId = extractVideoId(urlOption);
+
+                if (!videoId) {
+                    await interaction.reply('Invalid YouTube URL provided.');
+                    return;
+                }
+
+                const cleared = clearCache(videoId);
+                if (cleared) {
+                    await interaction.reply(`Cleared cache for video: ${videoId}`);
+                } else {
+                    await interaction.reply(`No cached file found for video: ${videoId}`);
+                }
+            } else {
+                clearAllCache();
+                await interaction.reply('All audio cache cleared.');
+            }
+        } catch (error) {
+            let errorMsg = "Error clearing cache.";
+            if (error instanceof Error) {
+                errorMsg = error.message;
+            }
+            await interaction.reply(errorMsg);
         }
     }
 };
