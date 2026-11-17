@@ -1,2 +1,22 @@
-/*.env
-node_modules
+# Dependencies & build output
+node_modules/
+dist/
+coverage/
+
+# Environment
+.env
+*.env
+
+# Runtime caches & data
+.audio-cache/
+.audio-cache-pcm/
+.yt-cache/
+semanager/
+
+# yt-dlp / ffmpeg debris
+*-player-script.js
+*.log
+*.mp3
+
+# Local tooling
+.claude/settings.local.json
