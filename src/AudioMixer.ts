@@ -294,7 +294,7 @@ export class AudioMixingTransform extends Transform {
     }
 
     playAll(): boolean {
-        for (const [key, stream] of this.buffers)
+        for (const stream of this.buffers.values())
             stream.setPause(false);
 
         return true;
@@ -302,7 +302,7 @@ export class AudioMixingTransform extends Transform {
 
 
     pauseAll(): boolean {
-        for (const [key, stream] of this.buffers)
+        for (const stream of this.buffers.values())
             stream.setPause(true);
 
 

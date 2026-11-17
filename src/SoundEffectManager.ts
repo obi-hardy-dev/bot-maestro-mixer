@@ -1,7 +1,7 @@
 import DynamicAudioMixer from './AudioMixer';
 import fs from 'fs';
 import logger from './utils/logger';
-import { EffectManagerState, SoundEffectState } from './types/api';
+import { EffectManagerState } from './types/api';
 import EventEmitter from 'events';
 
 type SoundEffect = {

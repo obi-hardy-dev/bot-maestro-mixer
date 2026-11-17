@@ -51,7 +51,7 @@ class ConnectionManager {
                         entersState(voiceConnection, VoiceConnectionStatus.Connecting, 5_000),
                     ]);
                     // Seems to be reconnecting to a new channel - ignore disconnect
-                } catch (error) {
+                } catch {
                     // Seems to be a real disconnect which SHOULDN'T be recovered from
                     logger.info(`Disconnected from guild: ${guild.id}`);
                     this.disconnect(guild.id);
@@ -107,7 +107,7 @@ class ConnectionManager {
                     entersState(connection!, VoiceConnectionStatus.Connecting, 5_000),
                 ]);
                 // Connection is reconnecting
-            } catch (error) {
+            } catch {
                 // Connection has fully disconnected
                 connection.destroy();
             }

@@ -1,7 +1,5 @@
 // Integration tests: hit Spotify and YouTube search. Run with `npm run test:integration`.
 import {
-    isSpotifyUrl,
-    extractSpotifyTrackId,
     getSpotifyTrackInfo,
     searchYouTube,
     spotifyToYouTube,

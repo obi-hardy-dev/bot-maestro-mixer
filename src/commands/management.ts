@@ -1,8 +1,6 @@
 import { CommandInteraction,
     SlashCommandBuilder,
     ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageActionRowComponentBuilder,
-    parseEmoji,
-    Emoji,
 } from 'discord.js';
 import { getConnection, getOptionValue } from '../utils/Interaction';
 import { clearAllCache, clearCache, extractVideoId } from '../utils/youtube';
@@ -165,7 +163,6 @@ function createMusicPlayerControls(): ActionRowBuilder<MessageActionRowComponent
             // Add more buttons as needed
         );
 
-    const trackList = new ActionRowBuilder;
 
     return [musicControls];
 }

@@ -4,7 +4,7 @@ import path from 'path';
 import logger from './logger';
 
 // Initialize spotify-url-info with fetch
-const { getData, getPreview } = spotifyUrlInfo(fetch);
+const { getPreview } = spotifyUrlInfo(fetch);
 
 export interface SpotifyTrackInfo {
     title: string;
@@ -80,7 +80,7 @@ export async function getSpotifyTrackInfo(url: string): Promise<SpotifyTrackInfo
  * Search YouTube for a track using yt-dlp
  */
 export async function searchYouTube(query: string, maxResults: number = 1): Promise<YouTubeSearchResult[]> {
-    return new Promise((resolve, reject) => {
+    return new Promise((resolve) => {
         const ytdlpPath = path.join(
             process.cwd(),
             'node_modules',
@@ -133,7 +133,7 @@ export async function searchYouTube(query: string, maxResults: number = 1): Prom
                             url: `https://www.youtube.com/watch?v=${data.id}`,
                             duration: data.duration,
                         });
-                    } catch (e) {
+                    } catch {
                         // Skip invalid JSON lines
                     }
 

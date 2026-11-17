@@ -1,15 +1,13 @@
 // Integration tests: hit YouTube via yt-dlp and download real audio. Run with `npm run test:integration`.
 import { Readable } from 'stream';
-import { existsSync, unlinkSync, mkdirSync } from 'fs';
+import { existsSync, mkdirSync } from 'fs';
 import path from 'path';
 import {
     getVideoInfo,
     getAudioStreamReliable,
     downloadAudio,
-    extractVideoId,
     clearCache,
     clearAllCache,
-    isYouTubeUrl,
 } from '../../src/utils/youtube';
 
 // Test video - using a well-known, stable video that's unlikely to be removed

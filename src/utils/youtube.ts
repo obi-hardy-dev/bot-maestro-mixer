@@ -76,7 +76,7 @@ export async function downloadAudio(url: string): Promise<string> {
             // Empty file, delete and re-download
             unlinkSync(outputPath);
         }
-    } catch (err) {
+    } catch {
         // File may have been deleted between check and stat, proceed with download
     }
 
@@ -153,7 +153,7 @@ async function convertToPcm(opusPath: string, videoId: string): Promise<string> 
             // Empty file, delete and reconvert
             unlinkSync(pcmPath);
         }
-    } catch (err) {
+    } catch {
         // File may have been deleted, proceed with conversion
     }
 
@@ -271,7 +271,7 @@ export function clearAllCache(): void {
             if (existsSync(filePath))
                 unlinkSync(filePath);
 
-        } catch (err) {
+        } catch {
             // File may have been deleted by another process, ignore
         }
 
@@ -283,11 +283,11 @@ export function clearAllCache(): void {
         for (const file of pcmFiles)
             try {
                 unlinkSync(path.join(PCM_CACHE_DIR, file));
-            } catch (err) {
+            } catch {
                 // Ignore errors
             }
 
-    } catch (err) {
+    } catch {
         // PCM cache dir may not exist
     }
 

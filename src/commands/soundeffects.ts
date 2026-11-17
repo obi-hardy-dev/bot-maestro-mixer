@@ -67,7 +67,6 @@ export const playeffect = {
             await interaction.deferReply();
             const name = getOptionValue<string>(interaction,'name');
             const seManager = getConnection(interaction).effectPlayer;
-            const connection = getConnection(interaction);
             seManager.play(name!);
             await interaction.editReply(`Playing effect: ${name}`);
         } catch (error) {

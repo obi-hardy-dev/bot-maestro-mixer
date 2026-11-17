@@ -11,7 +11,7 @@ import { CommandInteraction,
 import { connectionManagerInstance as connectionManager } from '../index';
 import { CreateTrack } from '../Track';
 import { getOptionValue, getConnection } from '../utils/Interaction';
-import { isSpotifyUrl, spotifyToYouTube, SpotifyToYouTubeResult } from '../utils/spotify';
+import { isSpotifyUrl, spotifyToYouTube } from '../utils/spotify';
 
 
 function getVoiceBasedChannel(interaction: CommandInteraction) : VoiceBasedChannel {
@@ -95,7 +95,7 @@ async function handleSpotifyUrl(
                     components: [],
                 });
             }
-        } catch (err) {
+        } catch {
             // Timeout or error
             await interaction.editReply({
                 content: 'Confirmation timed out. Please try again.',
