@@ -4,6 +4,7 @@ import { spawn, ChildProcess } from 'child_process';
 import EventEmitter from 'events';
 import { getAudioStreamReliable, isYouTubeUrl } from './utils/youtube';
 import logger from './utils/logger';
+import { FFMPEG_PATH } from './utils/ffmpeg';
 
 interface FetchResult {
     stream: Readable;
@@ -452,7 +453,7 @@ class DynamicAudioMixer extends EventEmitter {
                 this.mixer.addStream(stream, id);
             } else {
                 // Non-PCM stream - need ffmpeg to convert
-                const ffmpeg = spawn('ffmpeg', [
+                const ffmpeg = spawn(FFMPEG_PATH, [
                     '-i', 'pipe:0',
                     '-f', 's16le',
                     '-ar', '48000',

@@ -4,6 +4,7 @@ import { spawn } from 'child_process';
 import { createReadStream, existsSync, mkdirSync, unlinkSync, statSync, readdirSync } from 'fs';
 import path from 'path';
 import logger from './logger';
+import { FFMPEG_PATH } from './ffmpeg';
 
 export interface VideoInfo {
     title: string;
@@ -158,7 +159,7 @@ async function convertToPcm(opusPath: string, videoId: string): Promise<string> 
     logger.info(`Converting to PCM for video: ${videoId}`);
 
     return new Promise((resolve, reject) => {
-        const ffmpeg = spawn('ffmpeg', [
+        const ffmpeg = spawn(FFMPEG_PATH, [
             '-i', opusPath,
             '-f', 's16le',
             '-ar', '48000',
