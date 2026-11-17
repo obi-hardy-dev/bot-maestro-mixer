@@ -8,8 +8,9 @@
     "start:prod": "node dist/index.js",
     "build": "tsc",
     "test": "jest",
-    "test:youtube": "jest tests/youtube.test.ts --verbose",
-    "test:watch": "jest --watch"
+    "test:watch": "jest --watch",
+    "test:integration": "jest -c jest.integration.config.js",
+    "test:all": "npm test && npm run test:integration"
   },
   "keywords": [
     "discord",
