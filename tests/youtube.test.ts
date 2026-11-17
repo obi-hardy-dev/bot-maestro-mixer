@@ -3,7 +3,6 @@ import { existsSync, unlinkSync, mkdirSync } from 'fs';
 import path from 'path';
 import {
     getVideoInfo,
-    getAudioStream,
     getAudioStreamReliable,
     downloadAudio,
     extractVideoId,
@@ -229,24 +228,6 @@ describe('YouTube Utility - getAudioStreamReliable', () => {
 
     it('should throw error for invalid URL', async () => {
         await expect(getAudioStreamReliable('not a valid url')).rejects.toThrow('Invalid YouTube URL');
-    });
-});
-
-describe('YouTube Utility - getAudioStream (legacy)', () => {
-    // Tests for backward compatibility
-    jest.setTimeout(60000);
-
-    it('should return a readable stream for a valid video', () => {
-        const stream = getAudioStream(TEST_VIDEO_URL);
-
-        expect(stream).toBeDefined();
-        expect(stream).toBeInstanceOf(Readable);
-
-        stream.destroy();
-    });
-
-    it('should throw error for invalid URL', () => {
-        expect(() => getAudioStream('not a valid url')).toThrow('Invalid YouTube URL');
     });
 });
 

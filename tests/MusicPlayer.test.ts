@@ -4,7 +4,6 @@ import { Track } from '../src/Track';
 // Mock the youtube utils to avoid actual API calls
 jest.mock('../src/utils/youtube', () => ({
     getVideoInfo: jest.fn().mockResolvedValue({ title: 'Test Video', videoId: 'test123', duration: 180 }),
-    getAudioStream: jest.fn(),
     isYouTubeUrl: jest.fn().mockReturnValue(true),
 }));
 
