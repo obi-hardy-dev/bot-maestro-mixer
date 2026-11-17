@@ -145,7 +145,7 @@ describe('AudioMixingTransform', () => {
     describe('stream management', () => {
         it('should add stream and track it in buffers map', () => {
             const mockStream = new Readable({
-                read() {}
+                read() {},
             });
 
             mixer.addStream(mockStream, 'test-stream');
@@ -156,7 +156,7 @@ describe('AudioMixingTransform', () => {
 
         it('should remove stream correctly', () => {
             const mockStream = new Readable({
-                read() {}
+                read() {},
             });
 
             mixer.addStream(mockStream, 'test-stream');
@@ -168,7 +168,7 @@ describe('AudioMixingTransform', () => {
 
         it('should emit streamdelete event when stream is removed', (done) => {
             const mockStream = new Readable({
-                read() {}
+                read() {},
             });
 
             mixer.addStream(mockStream, 'test-stream');

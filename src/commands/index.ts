@@ -1,4 +1,4 @@
-import * as ping from "./ping"
+import * as ping from './ping';
 import { join,
     leave,
     stop,
@@ -10,7 +10,7 @@ import { join,
     toggleloop ,
     prev,
     next,
-    play }  from "./musicplayer"
+    play }  from './musicplayer';
 
 import {
     addeffect,
@@ -20,14 +20,14 @@ import {
     togglepauseeffect,
     playurleffect,
     playeffect,
-    listeffects } from './soundeffects'
+    listeffects } from './soundeffects';
 import {
     load,
     save,
     showcontrols,
     clear,
     clearcache,
-} from './management'
+} from './management';
 
 export default {
     ping,
@@ -56,5 +56,5 @@ export default {
     showcontrols,
     clear,
     clearcache,
-}
+};
 

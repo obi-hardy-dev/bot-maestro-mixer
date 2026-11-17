@@ -254,7 +254,8 @@ export function startApiServer(connManager: ConnectionManager, port: number = 30
  * Broadcast a state change event to all subscribed clients
  */
 export function broadcastEvent(guildId: string, type: WSEvent['type'], data: unknown): void {
-    if (!io) return;
+    if (!io)
+        return;
 
     const event: WSEvent = { type, guildId, data };
     io.to(`guild:${guildId}`).emit('event', event);

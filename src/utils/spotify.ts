@@ -46,9 +46,9 @@ export function extractSpotifyTrackId(url: string): string | null {
 
     for (const pattern of patterns) {
         const match = url.match(pattern);
-        if (match) {
+        if (match)
             return match[1];
-        }
+
     }
 
     return null;
@@ -58,9 +58,9 @@ export function extractSpotifyTrackId(url: string): string | null {
  * Get track info from Spotify URL using spotify-url-info
  */
 export async function getSpotifyTrackInfo(url: string): Promise<SpotifyTrackInfo> {
-    if (!isSpotifyUrl(url)) {
+    if (!isSpotifyUrl(url))
         throw new Error('Invalid Spotify URL');
-    }
+
 
     try {
         const preview = await getPreview(url);
@@ -86,7 +86,7 @@ export async function searchYouTube(query: string, maxResults: number = 1): Prom
             'node_modules',
             'youtube-dl-exec',
             'bin',
-            process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp'
+            process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp',
         );
 
         // Use ytsearch to search YouTube
@@ -97,7 +97,7 @@ export async function searchYouTube(query: string, maxResults: number = 1): Prom
             '--no-download',
             '--no-warnings',
             '--flat-playlist',
-            searchQuery
+            searchQuery,
         ]);
 
         let stdout = '';
@@ -124,7 +124,7 @@ export async function searchYouTube(query: string, maxResults: number = 1): Prom
                 // Each line is a separate JSON object
                 const lines = stdout.trim().split('\n').filter(line => line.trim());
 
-                for (const line of lines) {
+                for (const line of lines)
                     try {
                         const data = JSON.parse(line);
                         results.push({
@@ -136,7 +136,7 @@ export async function searchYouTube(query: string, maxResults: number = 1): Prom
                     } catch (e) {
                         // Skip invalid JSON lines
                     }
-                }
+
 
                 resolve(results);
             } catch (error) {

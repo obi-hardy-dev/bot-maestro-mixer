@@ -79,7 +79,7 @@ describe('SoundEffectManager', () => {
             expect(mockPlayer.addStream).toHaveBeenCalledWith(
                 'https://example.com/audio.mp3',
                 'effecttest-effect',
-                false
+                false,
             );
         });
 
@@ -91,7 +91,7 @@ describe('SoundEffectManager', () => {
             expect(mockPlayer.addStream).toHaveBeenCalledWith(
                 'https://example.com/audio.mp3',
                 'effectlooping-effect',
-                true
+                true,
             );
         });
 
@@ -114,7 +114,7 @@ describe('SoundEffectManager', () => {
             expect(mockPlayer.addStream).toHaveBeenCalledWith(
                 'https://example.com/direct.mp3',
                 'effecthttps://example.com/direct.mp3',
-                false
+                false,
             );
         });
 
@@ -124,7 +124,7 @@ describe('SoundEffectManager', () => {
             expect(mockPlayer.addStream).toHaveBeenCalledWith(
                 'https://example.com/direct.mp3',
                 'effecthttps://example.com/direct.mp3',
-                true
+                true,
             );
         });
 

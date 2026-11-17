@@ -117,7 +117,7 @@ describe('MusicPlayer', () => {
 
             musicPlayer.next();
 
-            expect(mockPlayer.removeStream).toHaveBeenCalledWith('track' + track1.url);
+            expect(mockPlayer.removeStream).toHaveBeenCalledWith(`track${  track1.url}`);
         });
     });
 
@@ -193,7 +193,7 @@ describe('MusicPlayer', () => {
 
             expect(musicPlayer.currentTrack).toBe(0);
             expect(musicPlayer.isPlaying).toBe(true);
-            expect(mockPlayer.addStream).toHaveBeenCalledWith(track.url, 'track' + track.url);
+            expect(mockPlayer.addStream).toHaveBeenCalledWith(track.url, `track${  track.url}`);
         });
 
         it('should remove previous stream when switching tracks', () => {

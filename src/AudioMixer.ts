@@ -1,5 +1,5 @@
-import { AudioPlayerStatus, createAudioPlayer, createAudioResource, StreamType, VoiceConnection, } from '@discordjs/voice';
-import { Readable, Transform, TransformCallback, } from 'stream';
+import { AudioPlayerStatus, createAudioPlayer, createAudioResource, StreamType, VoiceConnection } from '@discordjs/voice';
+import { Readable, Transform, TransformCallback } from 'stream';
 import { spawn, ChildProcess } from 'child_process';
 import EventEmitter from 'events';
 import { getAudioStreamReliable, isYouTubeUrl } from './utils/youtube';
@@ -23,7 +23,7 @@ async function fetchAudioStream(url: string): Promise<FetchResult> {
     if (isYouTubeUrl(url)) {
         // Use yt-dlp to download first, convert to PCM, then stream from file
         // The stream is already raw PCM - no ffmpeg needed during playback!
-        logger.info(`Using yt-dlp download for YouTube URL`);
+        logger.info('Using yt-dlp download for YouTube URL');
         const stream = await getAudioStreamReliable(url);
         return { stream, isPcm: true };
     } else {
@@ -32,9 +32,9 @@ async function fetchAudioStream(url: string): Promise<FetchResult> {
         logger.info(`Fetching direct audio URL: ${url}`);
         const response = await fetch(url);
         logger.info(`Fetch response status: ${response.status}`);
-        if (!response.ok || !response.body) {
+        if (!response.ok || !response.body)
             throw new Error(`Failed to fetch audio stream: ${response.status}`);
-        }
+
         return { stream: Readable.fromWeb(response.body as any), isPcm: false };
     }
 }
@@ -67,23 +67,24 @@ class AudioBuffer {
         this.id = id || 'unknown';
         const streamId = this.id;
 
-        this.sourceStream.on("end", () => {
+        this.sourceStream.on('end', () => {
             logger.info(`Source stream ended for ${streamId}, buffer length: ${this.buffer.length}`);
             this.readyToFlush = true;
             this.isFull = false;
         });
 
-        this.sourceStream.on("error", (error) => {
+        this.sourceStream.on('error', (error) => {
             logger.error(`Source stream error for ${streamId}: ${error.message}`);
         });
 
-        this.sourceStream.on("close", () => {
+        this.sourceStream.on('close', () => {
             logger.debug(`Source stream closed for ${streamId}`);
         });
     }
 
     append(data: Buffer) {
-        if (!this.sourceStream) return;
+        if (!this.sourceStream)
+            return;
         this.buffer = Buffer.concat([this.buffer, data]);
         if (this.buffer.length + data.length > this.maxSize * 0.5 || this.dataSentInSec > this.timeProcessedInSec + 1) {
             this.isFull = true;
@@ -93,7 +94,8 @@ class AudioBuffer {
 
     getChunk(size: number): Buffer | undefined {
         //console.log(`${size} :  ${this.buffer.length} / ${this.maxSize} | ${this.dataSentInSec} - ${this.timeProcessedInSec}`);
-        if (this.isPaused) return undefined;
+        if (this.isPaused)
+            return undefined;
         const now = process.hrtime.bigint();
 
         // Log heartbeat every 60 seconds
@@ -105,12 +107,12 @@ class AudioBuffer {
         }
 
         // Warn if buffer is getting low (under 1MB and not flushing)
-        if (this.buffer.length < MB && !this.readyToFlush && !this.done) {
+        if (this.buffer.length < MB && !this.readyToFlush && !this.done)
             logger.warn(`[${this.id}] Buffer underrun warning: only ${(this.buffer.length / 1024).toFixed(1)}KB remaining`);
-        }
 
 
-        if (size > this.buffer.length) {
+
+        if (size > this.buffer.length)
             if (this.readyToFlush) {
                 const flush = this.buffer.subarray(0, size);
                 logger.debug(`Flushing buffer: ${this.buffer.length} bytes`);
@@ -119,7 +121,7 @@ class AudioBuffer {
                 return flush;
             }
 
-        }
+
 
         const chunk = this.buffer.subarray(0, size);
         this.buffer = this.buffer.subarray(size);
@@ -139,12 +141,12 @@ class AudioBuffer {
     }
 
     setPause(pause: boolean): boolean {
-        if (this.isPaused === pause) return pause;
+        if (this.isPaused === pause)
+            return pause;
         logger.debug(`Pause: ${pause}`);
         if (pause) {
             this.lastProcessedTime = process.hrtime.bigint();
-        }
-        else {
+        } else {
             const now = process.hrtime.bigint();
             if (this.lastProcessedTime)
                 logger.debug(`Pause length: ${this.getTimeElapsedInSec(this.lastProcessedTime, now)}s`);
@@ -192,7 +194,7 @@ export class AudioMixingTransform extends Transform {
         super();
         this.buffers = new Map<string, AudioBuffer>();
         this.mixingInterval = 10; // milliseconds, adjust as needed
-        this.silenceTimeout = 1000 * 60 * 5
+        this.silenceTimeout = 1000 * 60 * 5;
         this.interval = setInterval(() => {
             this.mixAndOutput();
         }, this.mixingInterval);
@@ -215,11 +217,12 @@ export class AudioMixingTransform extends Transform {
     }
 
     mixAndOutput() {
-        const bs = this.getBufferSize()
+        const bs = this.getBufferSize();
         const pipes: Buffer[] = [];
         for (const [key, buffer] of this.buffers) {
             const buf = buffer.getChunk(bs);
-            if (!buf) continue;
+            if (!buf)
+                continue;
             if (buf.length > 0)
                 pipes.push(buf);
             if (buffer.done)
@@ -233,19 +236,18 @@ export class AudioMixingTransform extends Transform {
             if (this.silenceInterval) {
                 clearTimeout(this.silenceInterval);
                 this.silenceInterval = undefined;
-                logger.debug("Silence timeout cleared");
+                logger.debug('Silence timeout cleared');
             }
             const mix = this.mixChunk(pipes);
             this.push(mix);
-        }
-        else {
+        } else {
             if (!this.silenceInterval) {
-                logger.debug("Silence timeout started");
+                logger.debug('Silence timeout started');
                 this.silenceInterval = setTimeout(() => {
-                    this.emit("silence-timeout");
+                    this.emit('silence-timeout');
                 }, this.silenceTimeout);
             }
-            this.push(Buffer.alloc(bs).fill(0))
+            this.push(Buffer.alloc(bs).fill(0));
         }
     }
 
@@ -253,9 +255,9 @@ export class AudioMixingTransform extends Transform {
         this.buffers.set(identifier, new AudioBuffer(stream, MB * 10, identifier));
 
         stream.on('data', chunk => {
-            if (this.buffers.has(identifier)) {
+            if (this.buffers.has(identifier))
                 this.buffers.get(identifier)?.append(chunk);
-            }
+
         });
         stream.on('end', () => {
             logger.debug(`Stream ended: ${identifier}`);
@@ -268,14 +270,16 @@ export class AudioMixingTransform extends Transform {
 
     pauseStream(name: string) {
         const buffer = this.buffers.get(name);
-        if (!buffer) throw new Error("Unable to find stream.")
+        if (!buffer)
+            throw new Error('Unable to find stream.');
         buffer.setPause(true);
         this.lastTimestamp = undefined;
     }
 
     playStream(name: string) {
         const buffer = this.buffers.get(name);
-        if (!buffer) throw new Error("Unable to find stream.")
+        if (!buffer)
+            throw new Error('Unable to find stream.');
         buffer.setPause(false);
     }
 
@@ -290,17 +294,17 @@ export class AudioMixingTransform extends Transform {
     }
 
     playAll(): boolean {
-        for (const [key, stream] of this.buffers) {
+        for (const [key, stream] of this.buffers)
             stream.setPause(false);
-        }
+
         return true;
     }
 
 
     pauseAll(): boolean {
-        for (const [key, stream] of this.buffers) {
+        for (const [key, stream] of this.buffers)
             stream.setPause(true);
-        }
+
 
         return false;
     }
@@ -330,12 +334,13 @@ export class AudioMixingTransform extends Transform {
     }
 
     destroy(error?: Error | undefined): this {
-        clearInterval(this.interval)
+        clearInterval(this.interval);
         for (const [key, stream] of this.buffers) {
             stream.destroy();
             this.buffers.delete(key);
         }
-        if (error) logger.error(`AudioMixingTransform error: ${error.message}`);
+        if (error)
+            logger.error(`AudioMixingTransform error: ${error.message}`);
         super.destroy(error);
         return this;
     }
@@ -348,25 +353,26 @@ class DynamicAudioMixer extends EventEmitter {
     constructor() {
         super();
         this.mixer = new AudioMixingTransform();
-        this.mixer.on("silence-timeout", () => {
-            this.emit("silence-timeout");
+        this.mixer.on('silence-timeout', () => {
+            this.emit('silence-timeout');
         });
-        this.mixer.on("streamdelete", (id: string, ended: boolean) => {
+        this.mixer.on('streamdelete', (id: string, ended: boolean) => {
             const stream = this.streams.get(id);
 
             logger.debug(`Stream deleted: ${id}`);
             this.killFfmpeg(id);
             this.streams.delete(id);
-            if (ended && id.includes("track")) this.emit('song-done', stream?.loop);
-            else if (ended && stream?.loop) {
+            if (ended && id.includes('track'))
+                this.emit('song-done', stream?.loop);
+            else if (ended && stream?.loop)
                 this.addStream(stream!.url, id, stream?.loop);
-            }
+
         });
         this.mixer.on('error', (error) => {
             logger.error(`Error in mixer: ${error.message}`);
         });
         this.mixer.on('close', () => {
-            logger.debug("Mixer closed");
+            logger.debug('Mixer closed');
         });
     }
 
@@ -389,7 +395,7 @@ class DynamicAudioMixer extends EventEmitter {
                 logger.error(`Voice connection error: ${error.message}`);
             });
             player.on(AudioPlayerStatus.Idle, () => {
-                logger.debug("Mixer idling");
+                logger.debug('Mixer idling');
             });
             player.on('error', (error) => {
                 logger.error(`Audio player error: ${error.message}`);
@@ -423,9 +429,9 @@ class DynamicAudioMixer extends EventEmitter {
     }
 
     addStream(url: string, id: string, loop: boolean = false) {
-        if (!this.mixer.canAddStreams()) {
+        if (!this.mixer.canAddStreams())
             throw new Error('Maximum number of streams reached');
-        }
+
 
         // Kill any existing ffmpeg process for this id before creating new one
         this.killFfmpeg(id);
@@ -478,18 +484,18 @@ class DynamicAudioMixer extends EventEmitter {
                 // Log ffmpeg stderr for debugging
                 ffmpeg.stderr.on('data', (data) => {
                     const msg = data.toString().trim();
-                    if (msg && !msg.includes('size=') && !msg.includes('time=')) {
+                    if (msg && !msg.includes('size=') && !msg.includes('time='))
                         logger.debug(`FFmpeg stderr for ${id}: ${msg}`);
-                    }
+
                 });
 
                 // Handle EPIPE and other write errors on ffmpeg stdin
                 ffmpeg.stdin.on('error', (error) => {
-                    if (error.message.includes('EPIPE')) {
+                    if (error.message.includes('EPIPE'))
                         logger.debug(`FFmpeg stdin closed for ${id} (EPIPE - normal during cleanup)`);
-                    } else {
+                    else
                         logger.error(`FFmpeg stdin error for ${id}: ${error.message}`);
-                    }
+
                     // Unpipe to stop sending data
                     stream.unpipe(ffmpeg.stdin);
                 });
@@ -539,9 +545,9 @@ class DynamicAudioMixer extends EventEmitter {
 
     destroy() {
         // Kill all ffmpeg processes
-        for (const [id] of this.ffmpegProcesses) {
+        for (const [id] of this.ffmpegProcesses)
             this.killFfmpeg(id);
-        }
+
         this.mixer.destroy();
         this.streams = new Map<string, { url: string, loop: boolean }>();
     }

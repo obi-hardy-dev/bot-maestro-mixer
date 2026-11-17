@@ -1,22 +1,22 @@
-import DynamicAudioMixer from "./AudioMixer";
-import fs from "fs";
-import logger from "./utils/logger";
-import { EffectManagerState, SoundEffectState } from "./types/api";
-import EventEmitter from "events";
+import DynamicAudioMixer from './AudioMixer';
+import fs from 'fs';
+import logger from './utils/logger';
+import { EffectManagerState, SoundEffectState } from './types/api';
+import EventEmitter from 'events';
 
 type SoundEffect = {
     name: string,
     url: string,
     loop: boolean,
     isPlaying: boolean,
-}
+};
 
 class SoundEffectManager extends EventEmitter {
     guildId: string;
     effects: SoundEffect[];
     player: DynamicAudioMixer | undefined;
 
-    constructor(guildId: string){
+    constructor(guildId: string) {
         super();
         this.guildId = guildId;
         this.effects = [];
@@ -40,19 +40,19 @@ class SoundEffectManager extends EventEmitter {
      * Apply state from API (for loading soundscapes)
      */
     setState(state: Partial<EffectManagerState>): void {
-        if (state.effects !== undefined) {
+        if (state.effects !== undefined)
             this.effects = state.effects.map(e => ({
                 name: e.name,
                 url: e.url,
                 loop: e.loop,
                 isPlaying: false, // Don't auto-play on load
             }));
-        }
+
         this.emit('state-change', this.getState());
     }
 
 
-    add(url: string, name: string, loop: boolean = false){
+    add(url: string, name: string, loop: boolean = false) {
         const soundEffect = { url: url, name: name, loop: loop, isPlaying: false } as SoundEffect;
         this.effects.push(soundEffect);
         this.emit('effects-update', this.getState());
@@ -60,49 +60,54 @@ class SoundEffectManager extends EventEmitter {
 
     remove(name: string) : SoundEffect[] {
         const idx = this.effects.findIndex((effect) => effect.name === name);
-        if (idx === -1) {
-            throw new Error("Effect Manager | Effect not found");
-        }
+        if (idx === -1)
+            throw new Error('Effect Manager | Effect not found');
+
         const removed = this.effects.splice(idx, 1);
         this.emit('effects-update', this.getState());
         return removed;
     }
 
     isCurrentlyPlaying(name: string) : boolean {
-        return this.effects.find((e) => e.name === name && e.isPlaying) !== undefined; 
+        return this.effects.find((e) => e.name === name && e.isPlaying) !== undefined;
     }
 
     list() : string[] {
-        return this.effects.map((e, i) => 
-            `${i+1}: ${e.name} - ${e.url} ${e.isPlaying && 'is playing'} ${e.loop && 'will loop'}`)
+        return this.effects.map((e, i) =>
+            `${i+1}: ${e.name} - ${e.url} ${e.isPlaying && 'is playing'} ${e.loop && 'will loop'}`);
     }
 
     playFromUrl(url: string, loop: boolean = false) : void {
-        if (!this.player) throw new Error("Effect Manager | No player available");
+        if (!this.player)
+            throw new Error('Effect Manager | No player available');
         const effect = { url: url, loop: loop, name: url } as SoundEffect;
-        this.player.addStream(effect.url, "effect" + effect.name, loop);
+        this.player.addStream(effect.url, `effect${  effect.name}`, loop);
     }
 
     play(name: string) : void {
-        if (!this.player) throw new Error("Effect Manager | No player available");
+        if (!this.player)
+            throw new Error('Effect Manager | No player available');
         const effect = this.effects.find((effect) => effect.name === name);
-        if (!effect) throw new Error("Effect Manager | Effect not found");
+        if (!effect)
+            throw new Error('Effect Manager | Effect not found');
         logger.info(`SoundEffectManager.play - name: ${name}, url: ${effect.url}, loop: ${effect.loop}`);
         effect.isPlaying = true;
-        this.player.addStream(effect.url, "effect" + effect.name, effect.loop);
+        this.player.addStream(effect.url, `effect${  effect.name}`, effect.loop);
         this.emit('effect-started', { name: effect.name, url: effect.url });
     }
 
-    toggleLoop(name: string) : boolean{
+    toggleLoop(name: string) : boolean {
         const se = this.effects.find((effect) => effect.name === name);
-        if (!se) throw new Error("Effect Manager | Effect not found");
+        if (!se)
+            throw new Error('Effect Manager | Effect not found');
 
         se.loop = !se.loop;
         return se.loop;
     }
 
     stop(name: string) {
-        if (!this.player) throw new Error("Effect Manager | No player available");
+        if (!this.player)
+            throw new Error('Effect Manager | No player available');
         const se = this.effects.find((effect) => effect.name === name);
         if (!se) {
             logger.warn(`Effect not found: ${name}`);
@@ -110,24 +115,26 @@ class SoundEffectManager extends EventEmitter {
         }
         if (se.isPlaying) {
             logger.debug(`Stopping effect: ${name}`);
-            this.player.stopById("effect" + name);
+            this.player.stopById(`effect${  name}`);
             se.isPlaying = false;
             this.emit('effect-stopped', { name: se.name });
         }
     }
 
-    togglePause(name: string) : boolean{
-        if (!this.player) throw new Error("Effect Manager | Unable to pause, no player created");
+    togglePause(name: string) : boolean {
+        if (!this.player)
+            throw new Error('Effect Manager | Unable to pause, no player created');
 
         const se = this.effects.find((effect) => effect.name === name);
-        if (!se) throw new Error("Effect Manager | Effect not found");
+        if (!se)
+            throw new Error('Effect Manager | Effect not found');
 
-        if (se.isPlaying) {
-            se.isPlaying = this.player.pauseById("effect" + name);
-        }
-        else {
-            se.isPlaying = this.player.playById("effect" + name);
-        }
+        if (se.isPlaying)
+            se.isPlaying = this.player.pauseById(`effect${  name}`);
+
+        else
+            se.isPlaying = this.player.playById(`effect${  name}`);
+
         this.emit('playback-status', { name: se.name, isPlaying: se.isPlaying });
         return se.isPlaying;
     }
@@ -144,8 +151,8 @@ class SoundEffectManager extends EventEmitter {
 
         // Create an object to save, excluding the transient properties 'loop' and 'isPlaying'
         const savedState = {
-          effects: this.effects.map(({ name, url, loop }) => ({ name, url, loop, isPlaying: false })),
-          guildId: this.guildId,
+            effects: this.effects.map(({ name, url, loop }) => ({ name, url, loop, isPlaying: false })),
+            guildId: this.guildId,
         };
 
         // Write the JSON string to the save file

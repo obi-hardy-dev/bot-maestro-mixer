@@ -5,13 +5,13 @@ import {
     Interaction,
     Message,
     MessageFlags,
-    } from 'discord.js';
+} from 'discord.js';
 import { config } from './config';
 import commands from './commands';
 import { deployCommands } from './deploy-commands';
 import ConnectionManager from './ConnectionManager';
-import { getConnection } from "./utils/Interaction";
-import { Connection } from "./ConnectionManager";
+import { getConnection } from './utils/Interaction';
+import { Connection } from './ConnectionManager';
 import logger from './utils/logger';
 import { startApiServer } from './api/server';
 
@@ -20,10 +20,10 @@ export const connectionManagerInstance = new ConnectionManager();
 const client = new Client({
     intents: [
         GatewayIntentBits.Guilds,
-        GatewayIntentBits.GuildMessages, 
-        GatewayIntentBits.MessageContent, 
+        GatewayIntentBits.GuildMessages,
+        GatewayIntentBits.MessageContent,
         GatewayIntentBits.GuildVoiceStates,
-    ]});
+    ] });
 
 client.once('clientReady', () => {
     logger.info('Maestro is online!');
@@ -33,19 +33,21 @@ client.once('clientReady', () => {
     startApiServer(connectionManagerInstance, apiPort);
 });
 
-client.on("guildCreate", async (guild) => {
+client.on('guildCreate', async (guild) => {
     await deployCommands({ guildId: guild.id });
 
 });
 
 
 client.on('interactionCreate', async (interaction: Interaction) => {
-    if (!interaction.isButton()) return;
+    if (!interaction.isButton())
+        return;
 
     logger.debug(`Button interaction: ${interaction.customId}`);
     const customId = interaction.customId;
     const guild = interaction.guild;
-    if (!guild) return;
+    if (!guild)
+        return;
 
     // Example logic for handling a button press
     try {
@@ -81,36 +83,36 @@ client.on('interactionCreate', async (interaction: Interaction) => {
                 // Handle other cases as needed
         }
     } catch (error) {
-        let errorMsg = "Error occurred.";
-        if (error instanceof Error) {
+        let errorMsg = 'Error occurred.';
+        if (error instanceof Error)
             errorMsg = error.message;
-        }
+
         await interaction.reply({ content: errorMsg, flags: MessageFlags.Ephemeral });
     }
 });
 
 
-client.on("interactionCreate", async (interaction) => {
-    if (!interaction.isCommand()) {
-      return;
-    }
+client.on('interactionCreate', async (interaction) => {
+    if (!interaction.isCommand())
+        return;
+
     const { commandName } = interaction;
-    if (commands[commandName as keyof typeof commands]) {
+    if (commands[commandName as keyof typeof commands])
         try {
             await commands[commandName as keyof typeof commands].execute(interaction);
         } catch (error) {
             logger.error(`Command error (${commandName}): ${error instanceof Error ? error.message : error}`);
             try {
-                if (interaction.replied || interaction.deferred) {
+                if (interaction.replied || interaction.deferred)
                     await interaction.followUp({ content: 'An error occurred while executing this command.', flags: MessageFlags.Ephemeral });
-                } else {
+                else
                     await interaction.reply({ content: 'An error occurred while executing this command.', flags: MessageFlags.Ephemeral });
-                }
+
             } catch (replyError) {
                 logger.error(`Failed to send error reply: ${replyError instanceof Error ? replyError.message : replyError}`);
             }
         }
-    }
+
 });
 
 // Leave the voice channel after it has had no humans for EMPTY_CHANNEL_TIMEOUT_MS
@@ -169,15 +171,18 @@ client.on('voiceStateUpdate', (_oldState, newState) => {
 });
 
 client.on('messageCreate', async (message: Message) => {
-    if (message.author.bot) return;
-    if (!message.channel.isSendable()) return;
+    if (message.author.bot)
+        return;
+    if (!message.channel.isSendable())
+        return;
 
-    if (message.content.startsWith('!ping')) {
+    if (message.content.startsWith('!ping'))
         message.channel.send('Pong!');
-    }
+
 
     if (message.content.startsWith('!maestroupdate')) {
-        if (!message.guild) return;
+        if (!message.guild)
+            return;
         await deployCommands({ guildId: message.guild.id });
         message.channel.send('Maestro Commands Updated!');
     }

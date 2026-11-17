@@ -1,10 +1,10 @@
-import DynamicAudioMixer from "./AudioMixer";
-import { Track } from "./Track";
-import fs from "fs";
-import logger from "./utils/logger";
-import { getVideoInfo } from "./utils/youtube";
-import { MusicPlayerState } from "./types/api";
-import EventEmitter from "events";
+import DynamicAudioMixer from './AudioMixer';
+import { Track } from './Track';
+import fs from 'fs';
+import logger from './utils/logger';
+import { getVideoInfo } from './utils/youtube';
+import { MusicPlayerState } from './types/api';
+import EventEmitter from 'events';
 
 export enum MusicType {
     YouTube,
@@ -56,17 +56,18 @@ export class MusicPlayer extends EventEmitter {
             this.tracks = state.tracks.map(t => ({ ...t }));
             this.length = this.tracks.length;
         }
-        if (state.currentTrack !== undefined) {
+        if (state.currentTrack !== undefined)
             this.currentTrack = state.currentTrack;
-        }
-        if (state.loop !== undefined) {
+
+        if (state.loop !== undefined)
             this.loop = state.loop;
-        }
+
         this.emit('state-change', this.getState());
     }
 
     remove(trackNum?: number): void {
-        if (trackNum === undefined) trackNum = this.currentTrack;
+        if (trackNum === undefined)
+            trackNum = this.currentTrack;
         this.tracks.splice(trackNum, 1);
         this.length = this.tracks.length;
         this.emit('queue-update', this.tracks);
@@ -79,14 +80,15 @@ export class MusicPlayer extends EventEmitter {
             })
             .catch(err => {
                 logger.error(`Error fetching video info: ${err instanceof Error ? err.message : err}`);
-                callback("Unknown");
+                callback('Unknown');
             });
     }
 
     add(track: Track): void {
         this.length++;
 
-        if (!track.name && track.url) this.setInfoFromUrl(track.url, (title) => { track.trackName = title });
+        if (!track.name && track.url)
+            this.setInfoFromUrl(track.url, (title) => { track.trackName = title; });
 
         this.tracks.push(track);
         this.emit('queue-update', this.tracks);
@@ -95,15 +97,15 @@ export class MusicPlayer extends EventEmitter {
     addFromUrl(url: string, name?: string): void {
         const track: Track = {
             url: url,
-            trackName: name || "Loading...",
+            trackName: name || 'Loading...',
             name: name,
         };
 
         this.length++;
 
-        if (!name) {
-            this.setInfoFromUrl(url, (title) => { track.trackName = title });
-        }
+        if (!name)
+            this.setInfoFromUrl(url, (title) => { track.trackName = title; });
+
 
         this.tracks.push(track);
         this.emit('queue-update', this.tracks);
@@ -111,7 +113,8 @@ export class MusicPlayer extends EventEmitter {
 
     currentlyPlaying(): string {
         const curTrack = this.tracks[this.currentTrack];
-        if (!curTrack) return "No currently playing track";
+        if (!curTrack)
+            return 'No currently playing track';
 
         return `${this.currentTrack + 1}: ${curTrack.trackName} - ${curTrack.url}`;
     }
@@ -119,57 +122,66 @@ export class MusicPlayer extends EventEmitter {
     list(): string[] {
         return this.tracks
             .map((track: Track, i: number) => {
-                return `${i + 1}: ${track.trackName} ${i === this.currentTrack ? 'Playing' : ''}`
+                return `${i + 1}: ${track.trackName} ${i === this.currentTrack ? 'Playing' : ''}`;
             });
     }
 
     togglePause(): boolean {
-        if (!this.player) throw new Error("Music Player | Unable to pause, no player created");
-        if (!this.playingId) throw new Error("Music Player | No track currently playing");
-        if (this.isPlaying) {
+        if (!this.player)
+            throw new Error('Music Player | Unable to pause, no player created');
+        if (!this.playingId)
+            throw new Error('Music Player | No track currently playing');
+        if (this.isPlaying)
             this.isPlaying = this.player.pauseById(this.playingId);
-        }
-        else {
+
+        else
             this.isPlaying = this.player.playById(this.playingId);
-        }
+
         this.emit('playback-status', this.isPlaying);
         return this.isPlaying;
     }
 
     playFromUrl(url: string): void {
-        if (!this.player) throw new Error("Music Player | No player available");
-        this.playingId = "urltrack";
-        this.player.addStream(url, "urltrack");
+        if (!this.player)
+            throw new Error('Music Player | No player available');
+        this.playingId = 'urltrack';
+        this.player.addStream(url, 'urltrack');
         this.isPlaying = true;
         this.emit('track-change', { index: -1, url });
         this.emit('playback-status', true);
     }
 
     play(trackNum?: number): void {
-        if (!this.player) throw new Error("Music Player | No player available");
-        if (trackNum !== undefined && (trackNum < 0 || trackNum > this.length)) {
-            throw new Error("Music Player | Track number was not found.");
-        }
+        if (!this.player)
+            throw new Error('Music Player | No player available');
+        if (trackNum !== undefined && (trackNum < 0 || trackNum > this.length))
+            throw new Error('Music Player | Track number was not found.');
+
 
         logger.debug(`Play called with trackNum: ${trackNum}`);
-        if (trackNum !== undefined && trackNum >= 0) this.currentTrack = trackNum;
+        if (trackNum !== undefined && trackNum >= 0)
+            this.currentTrack = trackNum;
 
-        if (this.currentTrack < 0) return this.prev();
+        if (this.currentTrack < 0)
+            return this.prev();
 
         logger.debug(`Playing track: ${this.currentTrack}`);
 
         const track = this.tracks[this.currentTrack];
-        if (!track) throw new Error("Music Player | No track found");
-        if (this.playingId) this.player.removeStream(this.playingId);
-        this.player.addStream(track.url, "track" + track.url);
-        this.playingId = "track" + track.url;
+        if (!track)
+            throw new Error('Music Player | No track found');
+        if (this.playingId)
+            this.player.removeStream(this.playingId);
+        this.player.addStream(track.url, `track${  track.url}`);
+        this.playingId = `track${  track.url}`;
         this.isPlaying = true;
         this.emit('track-change', { index: this.currentTrack, track });
         this.emit('playback-status', true);
     }
 
     stop() {
-        if (this.playingId) this.player?.stopById(this.playingId);
+        if (this.playingId)
+            this.player?.stopById(this.playingId);
         this.playingId = undefined;
         this.isPlaying = false;
         this.emit('playback-status', false);
@@ -178,10 +190,11 @@ export class MusicPlayer extends EventEmitter {
     next(): void {
         const track = this.tracks[this.currentTrack];
         if (track)
-            this.player?.removeStream("track" + track.url);
+            this.player?.removeStream(`track${  track.url}`);
         logger.debug(`Next track from: ${this.currentTrack}`);
         this.currentTrack++;
-        if (this.currentTrack >= this.tracks.length) this.currentTrack = 0;
+        if (this.currentTrack >= this.tracks.length)
+            this.currentTrack = 0;
 
         // Only play if there are tracks in the queue
         if (this.tracks.length > 0) {
@@ -189,18 +202,18 @@ export class MusicPlayer extends EventEmitter {
         } else {
             this.isPlaying = false;
             this.playingId = undefined;
-            logger.debug("No more tracks to play");
+            logger.debug('No more tracks to play');
         }
     }
 
     prev(): void {
         const track = this.tracks[this.currentTrack];
         if (track)
-            this.player?.removeStream("track" + track.url);
+            this.player?.removeStream(`track${  track.url}`);
         this.currentTrack--;
-        if (this.currentTrack < 0) {
+        if (this.currentTrack < 0)
             this.currentTrack = 0;
-        }
+
 
         // Only play if there are tracks in the queue
         if (this.tracks.length > 0) {
@@ -208,7 +221,7 @@ export class MusicPlayer extends EventEmitter {
         } else {
             this.isPlaying = false;
             this.playingId = undefined;
-            logger.debug("No tracks to play");
+            logger.debug('No tracks to play');
         }
     }
 
@@ -249,4 +262,4 @@ export class MusicPlayer extends EventEmitter {
     }
 }
 
-export default MusicPlayer
+export default MusicPlayer;

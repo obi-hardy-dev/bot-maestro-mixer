@@ -21,9 +21,9 @@ const CACHE_DIR = path.join(process.cwd(), '.audio-cache');
 
 // Ensure cache directory exists for tests
 beforeAll(() => {
-    if (!existsSync(CACHE_DIR)) {
+    if (!existsSync(CACHE_DIR))
         mkdirSync(CACHE_DIR, { recursive: true });
-    }
+
 });
 
 // Note: We don't clean up cache in afterAll because the downloadedFiles Set

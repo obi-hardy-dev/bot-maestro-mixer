@@ -58,9 +58,9 @@ describe('Spotify Utility - spotifyToYouTube', () => {
         expect(result.spotifyTrack.artist).toBeTruthy();
         expect(result.searchQuery).toBeTruthy();
         // YouTube result may or may not be found depending on yt-dlp
-        if (result.youtubeResult) {
+        if (result.youtubeResult)
             expect(result.youtubeResult.url).toContain('youtube.com');
-        }
+
     });
 
     it('should throw error for invalid Spotify URL', async () => {

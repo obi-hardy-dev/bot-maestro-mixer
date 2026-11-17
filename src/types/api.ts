@@ -1,4 +1,4 @@
-import { Track } from "../Track";
+import { Track } from '../Track';
 
 // Music player state for API
 export interface MusicPlayerState {

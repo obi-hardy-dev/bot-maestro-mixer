@@ -14,22 +14,23 @@ export default class RingBuffer<T> {
         this.size = 0;
     }
 
-    
-    enqueue(data: T){
+
+    enqueue(data: T) {
         this.insertPtr++;
         this.insertPtr %= this.capacity;
 
         this.buffer[this.insertPtr] = data;
-        if(this.readPtr == this.insertPtr){
+        if (this.readPtr == this.insertPtr)
             this.readPtr = (this.readPtr + 1) % this.capacity;
 
-        }
-        if(this.size !== this.capacity)
+
+        if (this.size !== this.capacity)
             this.size++;
     }
 
     dequeue() : T {
-        if(this.insertPtr === this.readPtr) throw new Error("Buffer Underflow");
+        if (this.insertPtr === this.readPtr)
+            throw new Error('Buffer Underflow');
         this.size--;
         this.readPtr = (this.readPtr + 1) % this.capacity;
         const out = this.buffer[this.readPtr];

@@ -18,12 +18,12 @@ const CACHE_DIR = path.join(process.cwd(), '.audio-cache');
 const PCM_CACHE_DIR = path.join(process.cwd(), '.audio-cache-pcm');
 
 // Ensure cache directories exist
-if (!existsSync(CACHE_DIR)) {
+if (!existsSync(CACHE_DIR))
     mkdirSync(CACHE_DIR, { recursive: true });
-}
-if (!existsSync(PCM_CACHE_DIR)) {
+
+if (!existsSync(PCM_CACHE_DIR))
     mkdirSync(PCM_CACHE_DIR, { recursive: true });
-}
+
 
 // Track active downloads to avoid duplicates
 const activeDownloads = new Map<string, Promise<string>>();
@@ -34,9 +34,9 @@ const downloadedFiles = new Set<string>();
 export async function getVideoInfo(url: string): Promise<VideoInfo> {
     const videoId = extractVideoId(url);
 
-    if (!videoId) {
+    if (!videoId)
         throw new Error(`Invalid YouTube URL: ${url}`);
-    }
+
 
     const info = await youtubedl(url, {
         dumpSingleJson: true,
@@ -59,9 +59,9 @@ export async function getVideoInfo(url: string): Promise<VideoInfo> {
 export async function downloadAudio(url: string): Promise<string> {
     const videoId = extractVideoId(url);
 
-    if (!videoId) {
+    if (!videoId)
         throw new Error(`Invalid YouTube URL: ${url}`);
-    }
+
 
     const outputPath = path.join(CACHE_DIR, `${videoId}.opus`);
 
@@ -94,7 +94,7 @@ export async function downloadAudio(url: string): Promise<string> {
             'node_modules',
             'youtube-dl-exec',
             'bin',
-            process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp'
+            process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp',
         );
 
         const ytdlp = spawn(ytdlpPath, [
@@ -104,12 +104,13 @@ export async function downloadAudio(url: string): Promise<string> {
             '--no-playlist',
             '--retries', '10',
             '--fragment-retries', '10',
-            url
+            url,
         ]);
 
         ytdlp.stderr.on('data', (data) => {
             const msg = data.toString().trim();
-            if (msg) logger.debug(`yt-dlp download: ${msg}`);
+            if (msg)
+                logger.debug(`yt-dlp download: ${msg}`);
         });
 
         ytdlp.on('error', (error) => {
@@ -165,15 +166,15 @@ async function convertToPcm(opusPath: string, videoId: string): Promise<string> 
             '-ar', '48000',
             '-ac', '2',
             '-y', // Overwrite output file
-            pcmPath
+            pcmPath,
         ]);
 
         ffmpeg.stderr.on('data', (data) => {
             const msg = data.toString().trim();
             // Only log non-progress messages
-            if (msg && !msg.includes('size=') && !msg.includes('time=') && !msg.includes('frame=')) {
+            if (msg && !msg.includes('size=') && !msg.includes('time=') && !msg.includes('frame='))
                 logger.debug(`FFmpeg conversion: ${msg}`);
-            }
+
         });
 
         ffmpeg.on('error', (error) => {
@@ -199,9 +200,9 @@ async function convertToPcm(opusPath: string, videoId: string): Promise<string> 
  */
 export async function getAudioStreamReliable(url: string): Promise<Readable> {
     const videoId = extractVideoId(url);
-    if (!videoId) {
+    if (!videoId)
         throw new Error(`Invalid YouTube URL: ${url}`);
-    }
+
 
     // Download opus file
     const opusPath = await downloadAudio(url);
@@ -223,9 +224,9 @@ export function extractVideoId(url: string): string | null {
 
     for (const pattern of patterns) {
         const match = url.match(pattern);
-        if (match) {
+        if (match)
             return match[1];
-        }
+
     }
 
     return null;
@@ -254,9 +255,9 @@ export function clearCache(videoId: string): boolean {
         cleared = true;
     }
 
-    if (cleared) {
+    if (cleared)
         logger.info(`Cleared cache for: ${videoId}`);
-    }
+
     return cleared;
 }
 
@@ -265,27 +266,27 @@ export function clearCache(videoId: string): boolean {
  */
 export function clearAllCache(): void {
     // Clear opus cache
-    for (const filePath of downloadedFiles) {
+    for (const filePath of downloadedFiles)
         try {
-            if (existsSync(filePath)) {
+            if (existsSync(filePath))
                 unlinkSync(filePath);
-            }
+
         } catch (err) {
             // File may have been deleted by another process, ignore
         }
-    }
+
     downloadedFiles.clear();
 
     // Clear PCM cache directory
     try {
         const pcmFiles = readdirSync(PCM_CACHE_DIR);
-        for (const file of pcmFiles) {
+        for (const file of pcmFiles)
             try {
                 unlinkSync(path.join(PCM_CACHE_DIR, file));
             } catch (err) {
                 // Ignore errors
             }
-        }
+
     } catch (err) {
         // PCM cache dir may not exist
     }
