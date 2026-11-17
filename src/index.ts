@@ -1,6 +1,7 @@
 import {
     Client,
     GatewayIntentBits,
+    Guild,
     Interaction,
     Message,
     } from 'discord.js';
@@ -111,25 +112,59 @@ client.on("interactionCreate", async (interaction) => {
     }
 });
 
-// Leave the voice channel once no humans remain in it
-client.on('voiceStateUpdate', (_oldState, newState) => {
-    const guildId = newState.guild.id;
-    const voiceConnection = connectionManagerInstance.voiceConnections.get(guildId)?.voiceConnection;
-    const voiceChannelId = voiceConnection?.joinConfig.channelId;
+// Leave the voice channel after it has had no humans for EMPTY_CHANNEL_TIMEOUT_MS
+const EMPTY_CHANNEL_TIMEOUT_MS = parseInt(process.env.EMPTY_CHANNEL_TIMEOUT_MS || '120000', 10);
+const emptyChannelTimers = new Map<string, NodeJS.Timeout>();
+
+const countHumansInBotChannel = (guild: Guild): number | null => {
+    const voiceChannelId = connectionManagerInstance.voiceConnections.get(guild.id)?.voiceConnection?.joinConfig.channelId;
     if (!voiceChannelId)
-        return;
+        return null;
 
-    const channel = newState.guild.channels.cache.get(voiceChannelId);
+    const channel = guild.channels.cache.get(voiceChannelId);
     if (!channel?.isVoiceBased())
+        return null;
+
+    return channel.members.filter(member => !member.user.bot).size;
+};
+
+const cancelEmptyChannelTimer = (guildId: string) => {
+    const timer = emptyChannelTimers.get(guildId);
+    if (!timer)
         return;
 
-    const humansInChannel = channel.members.filter(member => !member.user.bot).size;
-    logger.debug(`Voice state update in guild ${guildId}: ${humansInChannel} human(s) in channel`);
-    if (humansInChannel > 0)
+    clearTimeout(timer);
+    emptyChannelTimers.delete(guildId);
+    logger.info(`Someone rejoined - cancelled auto-disconnect in guild ${guildId}`);
+};
+
+client.on('voiceStateUpdate', (_oldState, newState) => {
+    const guild = newState.guild;
+    const humansInChannel = countHumansInBotChannel(guild);
+    if (humansInChannel === null) {
+        cancelEmptyChannelTimer(guild.id);
+        return;
+    }
+
+    logger.debug(`Voice state update in guild ${guild.id}: ${humansInChannel} human(s) in channel`);
+    if (humansInChannel > 0) {
+        cancelEmptyChannelTimer(guild.id);
+        return;
+    }
+
+    if (emptyChannelTimers.has(guild.id))
         return;
 
-    connectionManagerInstance.disconnect(guildId);
-    logger.info(`Disconnected from empty voice channel in guild ${guildId}`);
+    logger.info(`Voice channel empty in guild ${guild.id} - leaving in ${EMPTY_CHANNEL_TIMEOUT_MS / 1000}s unless someone rejoins`);
+    const timer = setTimeout(() => {
+        emptyChannelTimers.delete(guild.id);
+        if (countHumansInBotChannel(guild) !== 0)
+            return;
+
+        connectionManagerInstance.disconnect(guild.id);
+        logger.info(`Disconnected from empty voice channel in guild ${guild.id}`);
+    }, EMPTY_CHANNEL_TIMEOUT_MS);
+    emptyChannelTimers.set(guild.id, timer);
 });
 
 client.on('messageCreate', async (message: Message) => {
