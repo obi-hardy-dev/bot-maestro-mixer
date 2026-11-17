@@ -4,6 +4,7 @@ import {
     Guild,
     Interaction,
     Message,
+    MessageFlags,
     } from 'discord.js';
 import { config } from './config';
 import commands from './commands';
@@ -24,7 +25,7 @@ const client = new Client({
         GatewayIntentBits.GuildVoiceStates,
     ]});
 
-client.once('ready', () => {
+client.once('clientReady', () => {
     logger.info('Maestro is online!');
 
     // Start the API server
@@ -55,27 +56,27 @@ client.on('interactionCreate', async (interaction: Interaction) => {
             case 'play':
             // Invoke play logic here
                 mplayer.play();
-                await interaction.reply({ content: 'Play button pressed', ephemeral: true });
+                await interaction.reply({ content: 'Play button pressed', flags: MessageFlags.Ephemeral });
                 break;
             case 'pause':
                 // Invoke pause/togglepause logic here
                 mplayer.togglePause();
-                await interaction.reply({ content: 'Pause/Play button pressed', ephemeral: true });
+                await interaction.reply({ content: 'Pause/Play button pressed', flags: MessageFlags.Ephemeral });
                 break;
             case 'prev':
                 // Invoke skip logic here
                 mplayer.prev();
-                await interaction.reply({ content: 'Skip button pressed', ephemeral: true });
+                await interaction.reply({ content: 'Skip button pressed', flags: MessageFlags.Ephemeral });
                 break;
             case 'next':
                 // Invoke skip logic here
                 mplayer.next();
-                await interaction.reply({ content: 'Skip button pressed', ephemeral: true });
+                await interaction.reply({ content: 'Skip button pressed', flags: MessageFlags.Ephemeral });
                 break;
             case 'stop':
                 // Invoke stop logic here
                 mplayer.stop();
-                await interaction.reply({ content: 'Stop button pressed', ephemeral: true });
+                await interaction.reply({ content: 'Stop button pressed', flags: MessageFlags.Ephemeral });
                 break;
                 // Handle other cases as needed
         }
@@ -84,7 +85,7 @@ client.on('interactionCreate', async (interaction: Interaction) => {
         if (error instanceof Error) {
             errorMsg = error.message;
         }
-        await interaction.reply({ content: errorMsg, ephemeral: true });
+        await interaction.reply({ content: errorMsg, flags: MessageFlags.Ephemeral });
     }
 });
 
@@ -101,9 +102,9 @@ client.on("interactionCreate", async (interaction) => {
             logger.error(`Command error (${commandName}): ${error instanceof Error ? error.message : error}`);
             try {
                 if (interaction.replied || interaction.deferred) {
-                    await interaction.followUp({ content: 'An error occurred while executing this command.', ephemeral: true });
+                    await interaction.followUp({ content: 'An error occurred while executing this command.', flags: MessageFlags.Ephemeral });
                 } else {
-                    await interaction.reply({ content: 'An error occurred while executing this command.', ephemeral: true });
+                    await interaction.reply({ content: 'An error occurred while executing this command.', flags: MessageFlags.Ephemeral });
                 }
             } catch (replyError) {
                 logger.error(`Failed to send error reply: ${replyError instanceof Error ? replyError.message : replyError}`);
