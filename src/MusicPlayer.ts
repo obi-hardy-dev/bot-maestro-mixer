@@ -1,6 +1,7 @@
 import DynamicAudioMixer from './AudioMixer';
 import { Track } from './Track';
 import fs from 'fs';
+import path from 'path';
 import logger from './utils/logger';
 import { getVideoInfo } from './utils/youtube';
 import { MusicPlayerState } from './types/api';
@@ -246,6 +247,7 @@ export class MusicPlayer extends EventEmitter {
             guildId: this.guildId,
         };
 
+        await fs.promises.mkdir(path.dirname(savePath), { recursive: true });
         await fs.promises.writeFile(savePath, JSON.stringify(savedState));
     }
 

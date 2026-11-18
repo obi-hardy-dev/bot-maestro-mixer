@@ -1,5 +1,6 @@
 import DynamicAudioMixer from './AudioMixer';
 import fs from 'fs';
+import path from 'path';
 import logger from './utils/logger';
 import { EffectManagerState } from './types/api';
 import EventEmitter from 'events';
@@ -156,6 +157,7 @@ class SoundEffectManager extends EventEmitter {
         };
 
         // Write the JSON string to the save file
+        await fs.promises.mkdir(path.dirname(savePath), { recursive: true });
         await fs.promises.writeFile(savePath, JSON.stringify(savedState));
     }
 
