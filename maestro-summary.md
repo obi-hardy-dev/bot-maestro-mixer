@@ -37,14 +37,16 @@ Maestro/
 │   ├── deploy-commands.ts    Per-guild slash-command registration
 │   ├── ConnectionManager.ts  Per-guild state: voice conn + MusicPlayer + SoundEffectManager + mixer
 │   ├── AudioMixer.ts         DynamicAudioMixer: buffers and mixes PCM streams, emits song-done / silence-timeout
-│   ├── MusicPlayer.ts        Playlist, loop, prev/next, save/load
-│   ├── SoundEffectManager.ts Named effects, loop/pause, save/load
+│   ├── MusicPlayer.ts        Playlist, loop, prev/next, music volume
+│   ├── SoundEffectManager.ts Named effects, loop/pause, per-effect volume
+│   ├── SceneStore.ts         Per-guild projects and scenes (JSON, atomic writes)
 │   ├── api/server.ts         Express + Socket.IO control API (default port 3001)
-│   ├── commands/             musicplayer, soundeffects, management (save/load/clear/showcontrols/clearcache), ping, stop
+│   ├── commands/             musicplayer, soundeffects, volume, scene, project, management (clear/showcontrols/clearcache), ping
 │   ├── types/api.ts          GuildState / ApiResponse / WSEvent shared shapes
 │   └── utils/                youtube (yt-dlp + cache), spotify, logger, RingBuffer, Interaction helper
 ├── tests/                    AudioMixer, MusicPlayer, SoundEffectManager, spotify, youtube
-└── semanager/                Saved per-guild state JSON (`<guildId>-save.json`)
+├── docs/features/            Feature specs (Jarvis feature-spec template)
+└── data/scenes/              Per-guild projects and scenes (gitignored)
 ```
 
 ## Current State
@@ -52,7 +54,9 @@ Maestro/
 ### What Works (per code and commit history)
 - Joining voice and playing a YouTube/Spotify/direct-URL playlist with loop, prev and next
 - Layered sound effects mixed on top of music
-- Save/load of guild setups, plus button controls via `/showcontrols`
+- Volume per layer (`/volume master|music|effect|show`), ramped to avoid clicks
+- Projects and scenes (`/project ...`, `/scene save|load|list|delete`): saved mixes per campaign, stored in `data/scenes/<guildId>.json`
+- Button controls via `/showcontrols`
 - Auto-disconnect after a silence timeout (through the mixer)
 - API endpoints: `/health`, `/guilds`, `/state/:guildId`, `/music/:guildId/:action`, `/effects/...`, `/state/:guildId/apply`
 
@@ -94,9 +98,10 @@ Maestro/
 - No deployment config found. Running it is manual (`npm run build && npm run start:prod`).
 
 ## Next Steps (Prioritized)
-1. Plan features (likely spanning the bot and maestro-web)
-2. Socket.IO auth when the web work resumes
-3. Type the remaining `any`s as code is touched
+1. Live-test volume and scenes in Discord (run `!maestroupdate` first), then merge `feature/volume-scenes`
+2. Wire up live events for the web (`setupEventForwarding` is never called) + Discord soundboard buttons
+3. Web security, then the maestro-web dashboard
+4. Fades/crossfades (builds on the volume ramp), playlist import, uploaded sound files
 
 ---
 **Usage:** `Based on maestro-summary.md: [task]. Follow Jarvis/config/coding-styles.yaml`
