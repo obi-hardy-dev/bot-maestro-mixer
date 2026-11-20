@@ -6,6 +6,7 @@ export interface MusicPlayerState {
     currentTrack: number;
     isPlaying: boolean;
     loop: boolean;
+    volume: number;
     currentTrackInfo?: {
         name: string;
         url: string;
@@ -18,6 +19,7 @@ export interface SoundEffectState {
     url: string;
     loop: boolean;
     isPlaying: boolean;
+    volume: number;
 }
 
 // Effect manager state for API
@@ -30,6 +32,7 @@ export interface GuildState {
     guildId: string;
     connected: boolean;
     voiceChannelId?: string;
+    masterVolume: number;
     music: MusicPlayerState;
     effects: EffectManagerState;
 }

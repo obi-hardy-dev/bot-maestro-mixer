@@ -118,16 +118,22 @@ export const addeffect = {
                 .setRequired(true))
         .addBooleanOption(option =>
             option.setName('loop')
-                .setDescription('Set the effect to loop, default is false')),
+                .setDescription('Set the effect to loop, default is false'))
+        .addIntegerOption(option =>
+            option.setName('volume')
+                .setDescription('Volume from 0 to 100, default is 100')
+                .setMinValue(0)
+                .setMaxValue(100)),
     async execute(interaction: CommandInteraction) {
         try {
             await interaction.deferReply();
             const seUrl = getOptionValue<string>(interaction,'url');
             const seName = getOptionValue<string>(interaction,'name');
             const seLoop = getOptionValue<boolean>(interaction,'loop');
+            const seVolume = getOptionValue<number>(interaction, 'volume');
             console.log(`Add Effect ${  seUrl  } ${  seName  } ${  seLoop}` );
             const seManager = getConnection(interaction).effectPlayer;
-            seManager.add(seUrl!, seName!, seLoop);
+            seManager.add(seUrl!, seName!, seLoop, seVolume);
             await interaction.editReply(`Adding song to track list from URL: ${seUrl}`);
         } catch (error) {
             let errorMsg = 'Error occurred.';

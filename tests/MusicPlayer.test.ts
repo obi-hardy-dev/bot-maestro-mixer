@@ -193,7 +193,7 @@ describe('MusicPlayer', () => {
 
             expect(musicPlayer.currentTrack).toBe(0);
             expect(musicPlayer.isPlaying).toBe(true);
-            expect(mockPlayer.addStream).toHaveBeenCalledWith(track.url, `track${  track.url}`);
+            expect(mockPlayer.addStream).toHaveBeenCalledWith(track.url, `track${track.url}`, false, 100);
         });
 
         it('should remove previous stream when switching tracks', () => {
@@ -214,7 +214,7 @@ describe('MusicPlayer', () => {
 
             expect(musicPlayer.playingId).toBe('urltrack');
             expect(musicPlayer.isPlaying).toBe(true);
-            expect(mockPlayer.addStream).toHaveBeenCalledWith('https://example.com/audio.mp3', 'urltrack');
+            expect(mockPlayer.addStream).toHaveBeenCalledWith('https://example.com/audio.mp3', 'urltrack', false, 100);
         });
 
         it('should throw error when no player is available', () => {

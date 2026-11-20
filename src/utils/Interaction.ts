@@ -33,3 +33,6 @@ export function getConnection(interaction: BaseInteraction) : Connection {
         throw new Error(errorMsg);
     }
 }
+
+export const errorMessage = (error: unknown, fallback = 'Error occurred.'): string =>
+    error instanceof Error ? error.message : fallback;

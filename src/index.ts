@@ -93,6 +93,21 @@ client.on('interactionCreate', async (interaction: Interaction) => {
 
 
 client.on('interactionCreate', async (interaction) => {
+    if (!interaction.isAutocomplete())
+        return;
+
+    const command = commands[interaction.commandName as keyof typeof commands];
+    if (!command || !('autocomplete' in command))
+        return;
+
+    try {
+        await command.autocomplete(interaction);
+    } catch (error) {
+        logger.error(`Autocomplete error (${interaction.commandName}): ${error instanceof Error ? error.message : error}`);
+    }
+});
+
+client.on('interactionCreate', async (interaction) => {
     if (!interaction.isCommand())
         return;
 

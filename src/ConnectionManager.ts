@@ -5,6 +5,7 @@ import MusicPlayer from './MusicPlayer';
 import SoundEffectManager from './SoundEffectManager';
 import logger from './utils/logger';
 import { GuildState } from './types/api';
+import { assertVolume, DEFAULT_VOLUME } from './utils/volume';
 
 export type Connection = {
     voiceConnection: VoiceConnection | undefined,
@@ -12,6 +13,7 @@ export type Connection = {
     musicPlayer: MusicPlayer,
     effectPlayer: SoundEffectManager,
     mixer: DynamicAudioMixer | undefined;
+    masterVolume: number;
 };
 
 class ConnectionManager {
@@ -29,6 +31,7 @@ class ConnectionManager {
                 guild: guild,
                 musicPlayer: new MusicPlayer(guild.id),
                 effectPlayer: new SoundEffectManager(guild.id),
+                masterVolume: DEFAULT_VOLUME,
             } as Connection;
 
             this.voiceConnections.set(guild.id, connection);
@@ -59,6 +62,7 @@ class ConnectionManager {
             });
             connection.voiceConnection = voiceConnection;
             connection.mixer = new DynamicAudioMixer().connect(voiceConnection);
+            connection.mixer.setMasterVolume(connection.masterVolume, true);
             connection.musicPlayer.player = connection.mixer;
             connection.effectPlayer.player = connection.mixer;
             connection.mixer.on('song-done', () => {
@@ -137,6 +141,7 @@ class ConnectionManager {
             guildId: guildId,
             connected: connection.voiceConnection !== undefined,
             voiceChannelId: connection.voiceConnection?.joinConfig?.channelId ?? undefined,
+            masterVolume: connection.masterVolume,
             music: connection.musicPlayer.getState(),
             effects: connection.effectPlayer.getState(),
         };
@@ -157,8 +162,18 @@ class ConnectionManager {
         if (state.effects)
             connection.effectPlayer.setState(state.effects);
 
+        if (state.masterVolume !== undefined)
+            this.setMasterVolume(guildId, state.masterVolume);
+
 
         return true;
+    }
+
+    /** Sets the whole mix's volume (0-100) for a guild. */
+    setMasterVolume(guildId: string, volume: number): void {
+        const connection = this.getConnection(guildId);
+        connection.masterVolume = assertVolume(volume);
+        connection.mixer?.setMasterVolume(connection.masterVolume);
     }
 
     /**

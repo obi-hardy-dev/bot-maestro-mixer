@@ -1,4 +1,5 @@
 import * as ping from './ping';
+import { volume } from './volume';
 import { join,
     leave,
     stop,
@@ -56,5 +57,6 @@ export default {
     showcontrols,
     clear,
     clearcache,
+    volume,
 };
 

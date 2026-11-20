@@ -4,12 +4,14 @@ import path from 'path';
 import logger from './utils/logger';
 import { EffectManagerState } from './types/api';
 import EventEmitter from 'events';
+import { assertVolume, DEFAULT_VOLUME } from './utils/volume';
 
 type SoundEffect = {
     name: string,
     url: string,
     loop: boolean,
     isPlaying: boolean,
+    volume: number,
 };
 
 class SoundEffectManager extends EventEmitter {
@@ -33,6 +35,7 @@ class SoundEffectManager extends EventEmitter {
                 url: e.url,
                 loop: e.loop,
                 isPlaying: e.isPlaying,
+                volume: e.volume,
             })),
         };
     }
@@ -47,14 +50,15 @@ class SoundEffectManager extends EventEmitter {
                 url: e.url,
                 loop: e.loop,
                 isPlaying: false, // Don't auto-play on load
+                volume: e.volume ?? DEFAULT_VOLUME,
             }));
 
         this.emit('state-change', this.getState());
     }
 
 
-    add(url: string, name: string, loop: boolean = false) {
-        const soundEffect = { url: url, name: name, loop: loop, isPlaying: false } as SoundEffect;
+    add(url: string, name: string, loop: boolean = false, volume: number = DEFAULT_VOLUME) {
+        const soundEffect: SoundEffect = { url, name, loop, isPlaying: false, volume: assertVolume(volume) };
         this.effects.push(soundEffect);
         this.emit('effects-update', this.getState());
     }
@@ -69,6 +73,16 @@ class SoundEffectManager extends EventEmitter {
         return removed;
     }
 
+    /** Sets one effect's volume (0-100), immediately if it's playing. */
+    setVolume(name: string, volume: number): void {
+        const effect = this.effects.find((e) => e.name === name);
+        if (!effect)
+            throw new Error(`Effect Manager | Effect not found: ${name}`);
+        effect.volume = assertVolume(volume);
+        this.player?.setVolume(`effect${name}`, effect.volume);
+        this.emit('effects-update', this.getState());
+    }
+
     isCurrentlyPlaying(name: string) : boolean {
         return this.effects.find((e) => e.name === name && e.isPlaying) !== undefined;
     }
@@ -81,8 +95,7 @@ class SoundEffectManager extends EventEmitter {
     playFromUrl(url: string, loop: boolean = false) : void {
         if (!this.player)
             throw new Error('Effect Manager | No player available');
-        const effect = { url: url, loop: loop, name: url } as SoundEffect;
-        this.player.addStream(effect.url, `effect${  effect.name}`, loop);
+        this.player.addStream(url, `effect${url}`, loop);
     }
 
     play(name: string) : void {
@@ -93,7 +106,7 @@ class SoundEffectManager extends EventEmitter {
             throw new Error('Effect Manager | Effect not found');
         logger.info(`SoundEffectManager.play - name: ${name}, url: ${effect.url}, loop: ${effect.loop}`);
         effect.isPlaying = true;
-        this.player.addStream(effect.url, `effect${  effect.name}`, effect.loop);
+        this.player.addStream(effect.url, `effect${effect.name}`, effect.loop, effect.volume);
         this.emit('effect-started', { name: effect.name, url: effect.url });
     }
 
@@ -152,7 +165,7 @@ class SoundEffectManager extends EventEmitter {
 
         // Create an object to save, excluding the transient properties 'loop' and 'isPlaying'
         const savedState = {
-            effects: this.effects.map(({ name, url, loop }) => ({ name, url, loop, isPlaying: false })),
+            effects: this.effects.map(({ name, url, loop, volume }) => ({ name, url, loop, volume, isPlaying: false })),
             guildId: this.guildId,
         };
 

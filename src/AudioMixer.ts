@@ -40,7 +40,30 @@ async function fetchAudioStream(url: string): Promise<FetchResult> {
 }
 
 const MB = 1024 * 1024;
+
+// Volume changes ramp linearly over this long to avoid audible clicks
+const GAIN_RAMP_MS = 50;
+
+export interface GainRamp {
+    from: number;
+    to: number;
+}
+
+/** Converts a 0-100 volume to a 0.0-1.0 gain, clamping out-of-range input. */
+export const volumeToGain = (volume: number): number =>
+    Math.max(0, Math.min(100, volume)) / 100;
+
+/** Moves `current` toward `target` by at most the step allowed for `elapsedMs`. */
+export const stepGain = (current: number, target: number, elapsedMs: number): number => {
+    const maxStep = elapsedMs / GAIN_RAMP_MS;
+    if (Math.abs(target - current) <= maxStep + 1e-9)
+        return target;
+    return current + Math.sign(target - current) * maxStep;
+};
+
 class AudioBuffer {
+    public targetGain = 1;
+    public currentGain = 1;
     private buffer: Buffer;
     private maxSize: number;
     private isFull: boolean;
@@ -189,6 +212,9 @@ export class AudioMixingTransform extends Transform {
     private silenceInterval: NodeJS.Timeout | undefined;
     private silenceTimeout: number;
     private bytesPerSample = this.bitDepth / 8;
+    private masterTargetGain = 1;
+    private masterCurrentGain = 1;
+    private pendingGains = new Map<string, number>();
 
     constructor() {
         super();
@@ -218,18 +244,26 @@ export class AudioMixingTransform extends Transform {
 
     mixAndOutput() {
         const bs = this.getBufferSize();
+        const chunkMs = (bs / (this.channels * this.bytesPerSample)) / this.sampleRate * 1000;
         const pipes: Buffer[] = [];
+        const gains: GainRamp[] = [];
         for (const [key, buffer] of this.buffers) {
             const buf = buffer.getChunk(bs);
             if (!buf)
                 continue;
-            if (buf.length > 0)
+            if (buf.length > 0) {
+                const from = buffer.currentGain;
+                buffer.currentGain = stepGain(from, buffer.targetGain, chunkMs);
                 pipes.push(buf);
+                gains.push({ from, to: buffer.currentGain });
+            }
             if (buffer.done)
                 this.removeStream(key, true);
 
         }
 
+        const masterFrom = this.masterCurrentGain;
+        this.masterCurrentGain = stepGain(masterFrom, this.masterTargetGain, chunkMs);
 
         if (pipes.length > 0) {
 
@@ -238,7 +272,7 @@ export class AudioMixingTransform extends Transform {
                 this.silenceInterval = undefined;
                 logger.debug('Silence timeout cleared');
             }
-            const mix = this.mixChunk(pipes);
+            const mix = this.mixChunk(pipes, gains, { from: masterFrom, to: this.masterCurrentGain });
             this.push(mix);
         } else {
             if (!this.silenceInterval) {
@@ -252,7 +286,11 @@ export class AudioMixingTransform extends Transform {
     }
 
     addStream(stream: Readable, identifier: string) {
-        this.buffers.set(identifier, new AudioBuffer(stream, MB * 10, identifier));
+        const buffer = new AudioBuffer(stream, MB * 10, identifier);
+        // A new stream starts at its target volume rather than ramping up from 100%
+        const gain = this.pendingGains.get(identifier) ?? 1;
+        buffer.targetGain = buffer.currentGain = gain;
+        this.buffers.set(identifier, buffer);
 
         stream.on('data', chunk => {
             if (this.buffers.has(identifier))
@@ -266,6 +304,27 @@ export class AudioMixingTransform extends Transform {
 
     canAddStreams(): boolean {
         return this.buffers.size < 10;
+    }
+
+    /** Sets a stream's gain (0.0-1.0). Applies to a stream that hasn't started yet once it arrives. */
+    setStreamGain(identifier: string, gain: number) {
+        this.pendingGains.set(identifier, gain);
+        const buffer = this.buffers.get(identifier);
+        if (buffer)
+            buffer.targetGain = gain;
+    }
+
+    clearStreamGain(identifier: string) {
+        this.pendingGains.delete(identifier);
+    }
+
+    setMasterGain(gain: number) {
+        this.masterTargetGain = gain;
+    }
+
+    /** Sets master gain with no ramp; used when a mixer is first created. */
+    initMasterGain(gain: number) {
+        this.masterTargetGain = this.masterCurrentGain = gain;
     }
 
     pauseStream(name: string) {
@@ -313,20 +372,29 @@ export class AudioMixingTransform extends Transform {
         callback();
     }
 
-    mixChunk(pipes: Buffer[]): Buffer {
+    /**
+     * Sums 16-bit PCM buffers. Each buffer's gain ramps linearly from `from` to `to`
+     * across the chunk (per stereo frame, so both channels share a gain), then the
+     * master gain is applied and the result is clamped. Gains default to 1.
+     */
+    mixChunk(pipes: Buffer[], gains?: GainRamp[], master: GainRamp = { from: 1, to: 1 }): Buffer {
         const maxSize = Math.max(...pipes.map(m => m.length));
         const mixedChunk = Buffer.alloc(maxSize);
+        const frameBytes = this.channels * this.bytesPerSample;
+        const totalFrames = Math.max(1, Math.floor(maxSize / frameBytes));
         for (let i = 0; i < maxSize - 1; i += 2) { // Iterate by 2 bytes for 16-bit samples
+            const progress = Math.floor(i / frameBytes) / totalFrames;
             let sum = 0;
             for (let j = 0; j < pipes.length; j++) {
                 const pipe = pipes[j];
-                if (i + 1 < pipe.length) {
-                    const sample = pipe.readInt16LE(i);
-                    sum += sample;
-                }
+                if (i + 1 >= pipe.length)
+                    continue;
+                const ramp = gains?.[j];
+                const gain = ramp ? ramp.from + (ramp.to - ramp.from) * progress : 1;
+                sum += pipe.readInt16LE(i) * gain;
             }
-            let mixedSample = sum; // Ensure floating-point division
-            mixedSample = Math.trunc(Math.max(-32768, Math.min(32767, mixedSample))); // Clamping and rounding
+            const masterGain = master.from + (master.to - master.from) * progress;
+            const mixedSample = Math.trunc(Math.max(-32768, Math.min(32767, sum * masterGain)));
 
             mixedChunk.writeInt16LE(mixedSample, i);
         }
@@ -346,8 +414,14 @@ export class AudioMixingTransform extends Transform {
     }
 }
 
+interface StreamInfo {
+    url: string;
+    loop: boolean;
+    volume: number;
+}
+
 class DynamicAudioMixer extends EventEmitter {
-    private streams = new Map<string, { url: string, loop: boolean }>();
+    private streams = new Map<string, StreamInfo>();
     private ffmpegProcesses = new Map<string, ChildProcess>();
     private mixer: AudioMixingTransform;
     constructor() {
@@ -362,10 +436,14 @@ class DynamicAudioMixer extends EventEmitter {
             logger.debug(`Stream deleted: ${id}`);
             this.killFfmpeg(id);
             this.streams.delete(id);
-            if (ended && id.includes('track'))
+            if (ended && id.includes('track')) {
+                this.mixer.clearStreamGain(id);
                 this.emit('song-done', stream?.loop);
-            else if (ended && stream?.loop)
-                this.addStream(stream!.url, id, stream?.loop);
+            } else if (ended && stream?.loop) {
+                this.addStream(stream.url, id, stream.loop, stream.volume);
+            } else {
+                this.mixer.clearStreamGain(id);
+            }
 
         });
         this.mixer.on('error', (error) => {
@@ -428,7 +506,23 @@ class DynamicAudioMixer extends EventEmitter {
         return true;
     }
 
-    addStream(url: string, id: string, loop: boolean = false) {
+    /** Sets a stream's volume (0-100), immediately if it's playing. */
+    setVolume(id: string, volume: number) {
+        const info = this.streams.get(id);
+        if (info)
+            info.volume = volume;
+        this.mixer.setStreamGain(id, volumeToGain(volume));
+    }
+
+    /** Sets the whole mix's volume (0-100). */
+    setMasterVolume(volume: number, immediate = false) {
+        if (immediate)
+            this.mixer.initMasterGain(volumeToGain(volume));
+        else
+            this.mixer.setMasterGain(volumeToGain(volume));
+    }
+
+    addStream(url: string, id: string, loop: boolean = false, volume: number = 100) {
         if (!this.mixer.canAddStreams())
             throw new Error('Maximum number of streams reached');
 
@@ -436,10 +530,11 @@ class DynamicAudioMixer extends EventEmitter {
         // Kill any existing ffmpeg process for this id before creating new one
         this.killFfmpeg(id);
 
-        logger.info(`DynamicAudioMixer.addStream called - id: ${id}, url: ${url}, loop: ${loop}`);
+        logger.info(`DynamicAudioMixer.addStream called - id: ${id}, url: ${url}, loop: ${loop}, volume: ${volume}`);
 
         // Store stream info early so retry logic works
-        this.streams.set(id, { url: url, loop: loop });
+        this.streams.set(id, { url, loop, volume });
+        this.mixer.setStreamGain(id, volumeToGain(volume));
 
         const setupStream = (stream: Readable, isPcm: boolean) => {
             logger.info(`Setting up stream for ${id}, stream readable: ${stream.readable}, isPcm: ${isPcm}`);
@@ -549,7 +644,7 @@ class DynamicAudioMixer extends EventEmitter {
             this.killFfmpeg(id);
 
         this.mixer.destroy();
-        this.streams = new Map<string, { url: string, loop: boolean }>();
+        this.streams = new Map<string, StreamInfo>();
     }
 
 }

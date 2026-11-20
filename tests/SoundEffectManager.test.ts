@@ -80,6 +80,7 @@ describe('SoundEffectManager', () => {
                 'https://example.com/audio.mp3',
                 'effecttest-effect',
                 false,
+                100,
             );
         });
 
@@ -92,6 +93,7 @@ describe('SoundEffectManager', () => {
                 'https://example.com/audio.mp3',
                 'effectlooping-effect',
                 true,
+                100,
             );
         });
 

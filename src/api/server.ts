@@ -6,6 +6,7 @@ import { Server as SocketIOServer } from 'socket.io';
 import ConnectionManager from '../ConnectionManager';
 import logger from '../utils/logger';
 import { ApiResponse, GuildState, WSEvent } from '../types/api';
+import { DEFAULT_VOLUME } from '../utils/volume';
 
 let connectionManager: ConnectionManager;
 let io: SocketIOServer;
@@ -146,7 +147,7 @@ export function startApiServer(connManager: ConnectionManager, port: number = 30
     // Effect control endpoints
     app.post('/effects/:guildId/:action', (req: Request, res: Response) => {
         const { guildId, action } = req.params;
-        const { name, url, loop } = req.body;
+        const { name, url, loop, volume } = req.body;
 
         try {
             const connection = connectionManager.getConnection(guildId);
@@ -179,7 +180,7 @@ export function startApiServer(connManager: ConnectionManager, port: number = 30
                         res.status(400).json({ success: false, error: 'URL and name required' } as ApiResponse);
                         return;
                     }
-                    effectPlayer.add(url, name, loop ?? false);
+                    effectPlayer.add(url, name, loop ?? false, volume ?? DEFAULT_VOLUME);
                     break;
                 case 'remove':
                     if (!name) {
@@ -204,6 +205,42 @@ export function startApiServer(connManager: ConnectionManager, port: number = 30
         } catch (error) {
             logger.error(`API Error effects/${action}: ${error instanceof Error ? error.message : error}`);
             res.status(500).json({ success: false, error: error instanceof Error ? error.message : 'Internal server error' } as ApiResponse);
+        }
+    });
+
+    // Set master, music or effect volume (0-100)
+    app.post('/volume/:guildId', (req: Request, res: Response) => {
+        const { guildId } = req.params;
+        const { target, name, volume } = req.body as { target?: string, name?: string, volume?: number };
+
+        try {
+            if (typeof volume !== 'number') {
+                res.status(400).json({ success: false, error: 'volume (0-100) required' } as ApiResponse);
+                return;
+            }
+            const connection = connectionManager.getConnection(guildId);
+            switch (target) {
+                case 'master':
+                    connectionManager.setMasterVolume(guildId, volume);
+                    break;
+                case 'music':
+                    connection.musicPlayer.setVolume(volume);
+                    break;
+                case 'effect':
+                    if (!name) {
+                        res.status(400).json({ success: false, error: 'Effect name required' } as ApiResponse);
+                        return;
+                    }
+                    connection.effectPlayer.setVolume(name, volume);
+                    break;
+                default:
+                    res.status(400).json({ success: false, error: 'target must be master, music or effect' } as ApiResponse);
+                    return;
+            }
+            res.json({ success: true, data: connectionManager.getGuildState(guildId) } as ApiResponse<GuildState>);
+        } catch (error) {
+            logger.error(`API Error setting volume: ${error instanceof Error ? error.message : error}`);
+            res.status(400).json({ success: false, error: error instanceof Error ? error.message : 'Bad request' } as ApiResponse);
         }
     });
 

@@ -6,6 +6,7 @@ import logger from './utils/logger';
 import { getVideoInfo } from './utils/youtube';
 import { MusicPlayerState } from './types/api';
 import EventEmitter from 'events';
+import { assertVolume, DEFAULT_VOLUME } from './utils/volume';
 
 export enum MusicType {
     YouTube,
@@ -20,7 +21,7 @@ export class MusicPlayer extends EventEmitter {
     playingId: string | undefined;
     loop: boolean;
     length: number;
-
+    volume: number = DEFAULT_VOLUME;
 
     constructor(guildId: string) {
         super();
@@ -42,6 +43,7 @@ export class MusicPlayer extends EventEmitter {
             currentTrack: this.currentTrack,
             isPlaying: this.isPlaying,
             loop: this.loop,
+            volume: this.volume,
             currentTrackInfo: currentTrackData ? {
                 name: currentTrackData.trackName || currentTrackData.name || 'Unknown',
                 url: currentTrackData.url,
@@ -63,6 +65,17 @@ export class MusicPlayer extends EventEmitter {
         if (state.loop !== undefined)
             this.loop = state.loop;
 
+        if (state.volume !== undefined)
+            this.setVolume(state.volume);
+
+        this.emit('state-change', this.getState());
+    }
+
+    /** Sets the music volume (0-100); applies to the playing track and every later one. */
+    setVolume(volume: number): void {
+        this.volume = assertVolume(volume);
+        if (this.playingId)
+            this.player?.setVolume(this.playingId, this.volume);
         this.emit('state-change', this.getState());
     }
 
@@ -146,7 +159,7 @@ export class MusicPlayer extends EventEmitter {
         if (!this.player)
             throw new Error('Music Player | No player available');
         this.playingId = 'urltrack';
-        this.player.addStream(url, 'urltrack');
+        this.player.addStream(url, 'urltrack', false, this.volume);
         this.isPlaying = true;
         this.emit('track-change', { index: -1, url });
         this.emit('playback-status', true);
@@ -173,7 +186,7 @@ export class MusicPlayer extends EventEmitter {
             throw new Error('Music Player | No track found');
         if (this.playingId)
             this.player.removeStream(this.playingId);
-        this.player.addStream(track.url, `track${  track.url}`);
+        this.player.addStream(track.url, `track${track.url}`, false, this.volume);
         this.playingId = `track${  track.url}`;
         this.isPlaying = true;
         this.emit('track-change', { index: this.currentTrack, track });
