@@ -6,6 +6,7 @@ import SoundEffectManager from './SoundEffectManager';
 import logger from './utils/logger';
 import { GuildState } from './types/api';
 import { assertVolume, DEFAULT_VOLUME } from './utils/volume';
+import SceneStore, { Scene } from './SceneStore';
 
 export type Connection = {
     voiceConnection: VoiceConnection | undefined,
@@ -18,9 +19,11 @@ export type Connection = {
 
 class ConnectionManager {
     voiceConnections: Map<string, Connection>;
+    readonly scenes: SceneStore;
 
-    constructor() {
+    constructor(sceneStore: SceneStore = new SceneStore()) {
         this.voiceConnections = new Map<string, Connection>();
+        this.scenes = sceneStore;
     }
 
     getGuild(guild: Guild) : Connection {
@@ -165,6 +168,61 @@ class ConnectionManager {
         if (state.masterVolume !== undefined)
             this.setMasterVolume(guildId, state.masterVolume);
 
+
+        return true;
+    }
+
+    /** Snapshot of the guild's current mix, ready to save as a scene. */
+    captureScene(guildId: string, name: string): Scene {
+        const { musicPlayer, effectPlayer, masterVolume } = this.getConnection(guildId);
+        return {
+            name,
+            savedAt: new Date().toISOString(),
+            masterVolume,
+            music: {
+                tracks: musicPlayer.tracks.map(({ name, url, trackName }) => ({ name, url, trackName })),
+                currentTrack: musicPlayer.currentTrack,
+                loop: musicPlayer.loop,
+                volume: musicPlayer.volume,
+                // Only queued tracks can be resumed; a one-off /playurl track isn't in the queue
+                wasPlaying: musicPlayer.isPlaying && (musicPlayer.playingId?.startsWith('track') ?? false),
+            },
+            effects: effectPlayer.effects.map(({ name, url, loop, volume, isPlaying }) =>
+                ({ name, url, loop, volume, wasPlaying: isPlaying })),
+        };
+    }
+
+    /**
+     * Replaces the guild's mix with a scene: stops current audio, applies the
+     * playlist, effects and volumes, then starts whatever was playing when the
+     * scene was saved. Returns false if there's no voice connection to play on.
+     */
+    applyScene(guildId: string, scene: Scene): boolean {
+        const connection = this.getConnection(guildId);
+        const { musicPlayer, effectPlayer } = connection;
+
+        musicPlayer.stop();
+        effectPlayer.stopAll();
+
+        musicPlayer.setState({
+            tracks: scene.music.tracks,
+            currentTrack: scene.music.currentTrack,
+            loop: scene.music.loop,
+            volume: scene.music.volume,
+        });
+        effectPlayer.setState({
+            effects: scene.effects.map(({ name, url, loop, volume }) => ({ name, url, loop, volume, isPlaying: false })),
+        });
+        this.setMasterVolume(guildId, scene.masterVolume);
+
+        if (!connection.mixer)
+            return false;
+
+        const { music } = scene;
+        if (music.wasPlaying && music.currentTrack >= 0 && music.currentTrack < music.tracks.length)
+            musicPlayer.play(music.currentTrack);
+        for (const effect of scene.effects.filter(e => e.wasPlaying))
+            effectPlayer.play(effect.name);
 
         return true;
     }

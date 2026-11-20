@@ -13,6 +13,7 @@ coverage/
 .yt-cache/
 semanager/
 musicplayer/
+data/
 
 # yt-dlp / ffmpeg debris
 *-player-script.js

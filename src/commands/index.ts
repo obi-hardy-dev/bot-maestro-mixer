@@ -1,5 +1,7 @@
 import * as ping from './ping';
 import { volume } from './volume';
+import { scene } from './scene';
+import { project } from './project';
 import { join,
     leave,
     stop,
@@ -23,8 +25,6 @@ import {
     playeffect,
     listeffects } from './soundeffects';
 import {
-    load,
-    save,
     showcontrols,
     clear,
     clearcache,
@@ -52,11 +52,11 @@ export default {
     playurleffect,
     playeffect,
     listeffects,
-    load,
-    save,
     showcontrols,
     clear,
     clearcache,
     volume,
+    scene,
+    project,
 };
 

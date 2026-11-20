@@ -281,38 +281,4 @@ describe('SoundEffectManager', () => {
         });
     });
 
-    describe('save and load', () => {
-        it('should save and load state correctly', async () => {
-            seManager.add('someUrl', 'someName', true);
-            expect(seManager.effects.length).toBe(1);
-
-            await seManager.save();
-
-            seManager.remove('someName');
-            expect(seManager.effects.length).toBe(0);
-
-            await seManager.load();
-
-            expect(seManager.effects.length).toBe(1);
-            expect(seManager.effects[0].name).toBe('someName');
-            expect(seManager.effects[0].loop).toBe(true);
-            expect(seManager.effects[0].isPlaying).toBe(false); // Should reset isPlaying on load
-        });
-
-        it('should preserve multiple effects on save/load', async () => {
-            seManager.add('url1', 'effect1', false);
-            seManager.add('url2', 'effect2', true);
-            seManager.add('url3', 'effect3', false);
-
-            await seManager.save();
-            seManager.clear();
-            await seManager.load();
-
-            expect(seManager.effects.length).toBe(3);
-            expect(seManager.effects[0].name).toBe('effect1');
-            expect(seManager.effects[1].name).toBe('effect2');
-            expect(seManager.effects[1].loop).toBe(true);
-            expect(seManager.effects[2].name).toBe('effect3');
-        });
-    });
 });

@@ -1,6 +1,4 @@
 import DynamicAudioMixer from './AudioMixer';
-import fs from 'fs';
-import path from 'path';
 import logger from './utils/logger';
 import { EffectManagerState } from './types/api';
 import EventEmitter from 'events';
@@ -135,6 +133,17 @@ class SoundEffectManager extends EventEmitter {
         }
     }
 
+    /** Stops every playing effect. Works without a player (just clears the flags). */
+    stopAll(): void {
+        for (const effect of this.effects) {
+            if (!effect.isPlaying)
+                continue;
+            this.player?.stopById(`effect${effect.name}`);
+            effect.isPlaying = false;
+            this.emit('effect-stopped', { name: effect.name });
+        }
+    }
+
     togglePause(name: string) : boolean {
         if (!this.player)
             throw new Error('Effect Manager | Unable to pause, no player created');
@@ -156,35 +165,6 @@ class SoundEffectManager extends EventEmitter {
     clear() {
         this.effects = [];
         this.emit('effects-update', this.getState());
-    }
-
-    // Save the current state to a JSON file
-    async save(): Promise<void> {
-        // Get the directory path for the guild's save file
-        const savePath = `./semanager/${this.guildId}-save.json`;
-
-        // Create an object to save, excluding the transient properties 'loop' and 'isPlaying'
-        const savedState = {
-            effects: this.effects.map(({ name, url, loop, volume }) => ({ name, url, loop, volume, isPlaying: false })),
-            guildId: this.guildId,
-        };
-
-        // Write the JSON string to the save file
-        await fs.promises.mkdir(path.dirname(savePath), { recursive: true });
-        await fs.promises.writeFile(savePath, JSON.stringify(savedState));
-    }
-
-    // Load the state from a JSON file
-    async load(): Promise<void> {
-        // Get the directory path for the guild's save file
-        const savePath = `./semanager/${this.guildId}-save.json`;
-
-        // Read the JSON string from the file
-        const savedState = JSON.parse(await fs.promises.readFile(savePath, 'utf8'));
-
-        // Override the current state with the saved state
-        this.effects = savedState.effects;
-        this.guildId = savedState.guildId;
     }
 }
 

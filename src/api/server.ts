@@ -244,6 +244,87 @@ export function startApiServer(connManager: ConnectionManager, port: number = 30
         }
     });
 
+    // Scenes in the guild's active project
+    app.get('/scenes/:guildId', (req: Request, res: Response) => {
+        const { guildId } = req.params;
+        const store = connectionManager.scenes;
+        try {
+            res.json({
+                success: true,
+                data: {
+                    activeProject: store.getActiveProject(guildId),
+                    projects: store.listProjects(guildId),
+                    scenes: store.listScenes(guildId),
+                },
+            });
+        } catch (error) {
+            logger.error(`API Error listing scenes: ${error instanceof Error ? error.message : error}`);
+            res.status(500).json({ success: false, error: 'Internal server error' } as ApiResponse);
+        }
+    });
+
+    app.post('/scenes/:guildId/:action', (req: Request, res: Response) => {
+        const { guildId, action } = req.params;
+        const { name } = req.body as { name?: string };
+        const store = connectionManager.scenes;
+        if (!name) {
+            res.status(400).json({ success: false, error: 'Scene name required' } as ApiResponse);
+            return;
+        }
+
+        try {
+            switch (action) {
+                case 'save': {
+                    const replaced = store.saveScene(guildId, connectionManager.captureScene(guildId, name));
+                    res.json({ success: true, data: { name, replaced } });
+                    return;
+                }
+                case 'load': {
+                    const playing = connectionManager.applyScene(guildId, store.getScene(guildId, name));
+                    res.json({ success: true, data: { playing, state: connectionManager.getGuildState(guildId) } });
+                    return;
+                }
+                case 'delete':
+                    res.json({ success: true, data: { name: store.deleteScene(guildId, name) } });
+                    return;
+                default:
+                    res.status(400).json({ success: false, error: 'Unknown action' } as ApiResponse);
+            }
+        } catch (error) {
+            logger.error(`API Error scenes/${action}: ${error instanceof Error ? error.message : error}`);
+            res.status(400).json({ success: false, error: error instanceof Error ? error.message : 'Bad request' } as ApiResponse);
+        }
+    });
+
+    app.post('/projects/:guildId/:action', (req: Request, res: Response) => {
+        const { guildId, action } = req.params;
+        const { name } = req.body as { name?: string };
+        const store = connectionManager.scenes;
+        if (!name) {
+            res.status(400).json({ success: false, error: 'Project name required' } as ApiResponse);
+            return;
+        }
+
+        try {
+            switch (action) {
+                case 'create':
+                    res.json({ success: true, data: { name: store.createProject(guildId, name) } });
+                    return;
+                case 'switch':
+                    res.json({ success: true, data: { name: store.switchProject(guildId, name) } });
+                    return;
+                case 'delete':
+                    res.json({ success: true, data: { name: store.deleteProject(guildId, name) } });
+                    return;
+                default:
+                    res.status(400).json({ success: false, error: 'Unknown action' } as ApiResponse);
+            }
+        } catch (error) {
+            logger.error(`API Error projects/${action}: ${error instanceof Error ? error.message : error}`);
+            res.status(400).json({ success: false, error: error instanceof Error ? error.message : 'Bad request' } as ApiResponse);
+        }
+    });
+
     // Apply full state (for loading soundscapes)
     app.post('/state/:guildId/apply', (req: Request, res: Response) => {
         const { guildId } = req.params;

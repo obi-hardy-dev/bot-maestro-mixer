@@ -8,52 +8,6 @@ import { execute } from './ping';
 
 
 
-export const save = {
-    data: new SlashCommandBuilder()
-        .setName('save')
-        .setDescription('Save the current state of the MusicPlayer and Sound Effect Manager'),
-    async execute(interaction: CommandInteraction) {
-        console.log('save mp and sem');
-        try {
-            const connection = getConnection(interaction);
-
-            await connection.musicPlayer.save();
-            await connection.effectPlayer.save();
-
-            await interaction.reply('Saving state');
-        } catch (error) {
-            let errorMsg = 'Error occurred.';
-            if (error instanceof Error)
-                errorMsg = error.message;
-
-            await interaction.reply(errorMsg);
-        }
-    },
-};
-
-export const load = {
-    data: new SlashCommandBuilder()
-        .setName('load')
-        .setDescription('Load the current state of the MusicPlayer and Sound Effect Manager'),
-    async execute(interaction: CommandInteraction) {
-        console.log('load mp and sem');
-        try {
-            const connection = getConnection(interaction);
-
-            await connection.musicPlayer.load();
-            await connection.effectPlayer.load();
-
-            await interaction.reply('Loaded');
-        } catch (error) {
-            let errorMsg = 'Error occurred.';
-            if (error instanceof Error)
-                errorMsg = error.message;
-
-            await interaction.reply(errorMsg);
-        }
-    },
-};
-
 export const clear = {
     data: new SlashCommandBuilder()
         .setName('clear')
