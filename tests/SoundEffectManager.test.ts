@@ -279,6 +279,17 @@ describe('SoundEffectManager', () => {
 
             expect(seManager.effects).toEqual([]);
         });
+
+        it('should stop playing effects before clearing', () => {
+            seManager.add('url1', 'effect1', true);
+            seManager.add('url2', 'effect2');
+            seManager.play('effect1');
+
+            seManager.clear();
+
+            expect(mockPlayer.stopById).toHaveBeenCalledWith('effecteffect1');
+            expect(mockPlayer.stopById).not.toHaveBeenCalledWith('effecteffect2');
+        });
     });
 
 });

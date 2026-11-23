@@ -297,6 +297,15 @@ describe('MusicPlayer', () => {
             expect(musicPlayer.loop).toBe(false);
             expect(musicPlayer.isPlaying).toBe(false);
         });
+
+        it('should stop the playing track', () => {
+            musicPlayer.add(createTrack('url1', 'Track 1'));
+            musicPlayer.play(0);
+
+            musicPlayer.clear();
+
+            expect(mockPlayer.stopById).toHaveBeenCalledWith('trackurl1');
+        });
     });
 
     describe('list', () => {

@@ -238,7 +238,7 @@ export class MusicPlayer extends EventEmitter {
     }
 
     clear() {
-        this.playingId = undefined;
+        this.stop();
         this.tracks = [];
         this.currentTrack = -1;
         this.length = 0;

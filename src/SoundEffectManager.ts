@@ -163,6 +163,7 @@ class SoundEffectManager extends EventEmitter {
     }
 
     clear() {
+        this.stopAll();
         this.effects = [];
         this.emit('effects-update', this.getState());
     }
