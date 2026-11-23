@@ -21,8 +21,8 @@ const makeScene = (name: string, overrides: Partial<Scene> = {}): Scene => ({
     masterVolume: 80,
     music: { tracks: [{ url: 'https://example.com/a.mp3', name: 'A' }], currentTrack: 0, loop: true, volume: 50, wasPlaying: true },
     effects: [
-        { name: 'rain', url: 'https://example.com/rain.mp3', loop: true, volume: 30, wasPlaying: true },
-        { name: 'door', url: 'https://example.com/door.mp3', loop: false, volume: 100, wasPlaying: false },
+        { name: 'rain', url: 'https://example.com/rain.mp3', loop: true, volume: 30 },
+        { name: 'door', url: 'https://example.com/door.mp3', loop: false, volume: 100 },
     ],
     ...overrides,
 });
@@ -139,7 +139,7 @@ describe('SceneStore', () => {
 
             const imported = store.getScene(GUILD, 'default');
             expect(imported.effects).toEqual([
-                { name: 'rain', url: 'https://example.com/rain.mp3', loop: true, volume: 100, wasPlaying: false },
+                { name: 'rain', url: 'https://example.com/rain.mp3', loop: true, volume: 100 },
             ]);
             expect(imported.music.tracks).toEqual([]);
             // Old file is left in place
@@ -199,8 +199,8 @@ describe('ConnectionManager scenes', () => {
         expect(scene.music).toMatchObject({ currentTrack: 0, volume: 40, wasPlaying: true });
         expect(scene.music.tracks).toEqual([{ url: 'https://example.com/a.mp3', name: 'A', trackName: 'A' }]);
         expect(scene.effects).toEqual([
-            { name: 'rain', url: 'https://example.com/rain.mp3', loop: true, volume: 30, wasPlaying: true },
-            { name: 'door', url: 'https://example.com/door.mp3', loop: false, volume: 100, wasPlaying: false },
+            { name: 'rain', url: 'https://example.com/rain.mp3', loop: true, volume: 30 },
+            { name: 'door', url: 'https://example.com/door.mp3', loop: false, volume: 100 },
         ]);
     });
 
@@ -209,7 +209,7 @@ describe('ConnectionManager scenes', () => {
         expect(manager.captureScene(GUILD, 'x').music.wasPlaying).toBe(false);
     });
 
-    it('stops current audio, applies the scene and starts what was playing', () => {
+    it('stops current audio, applies the scene and resumes only the music', () => {
         connection.effectPlayer.add('https://example.com/old.mp3', 'old');
         connection.effectPlayer.play('old');
         mixer.addStream.mockClear();
@@ -222,10 +222,10 @@ describe('ConnectionManager scenes', () => {
         expect(connection.masterVolume).toBe(80);
         expect(mixer.setMasterVolume).toHaveBeenCalledWith(80);
         expect(connection.musicPlayer.volume).toBe(50);
-        // Music track 0 and the "rain" effect were playing; "door" wasn't
+        // Music resumes; effects (even looping ones) wait for the user to trigger them
         expect(mixer.addStream).toHaveBeenCalledWith('https://example.com/a.mp3', 'trackhttps://example.com/a.mp3', false, 50);
-        expect(mixer.addStream).toHaveBeenCalledWith('https://example.com/rain.mp3', 'effectrain', true, 30);
-        expect(mixer.addStream).toHaveBeenCalledTimes(2);
+        expect(mixer.addStream).toHaveBeenCalledTimes(1);
+        expect(connection.effectPlayer.effects.every(e => !e.isPlaying)).toBe(true);
     });
 
     it('applies the setup without playing when not in voice', () => {

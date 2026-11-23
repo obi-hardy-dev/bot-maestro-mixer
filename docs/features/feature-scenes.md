@@ -1,14 +1,14 @@
 # Feature: Projects & Scenes
 
 ## Description
-Save the current mix (playlist, effects, volumes, and what's playing) as a named scene, and switch scenes with one command. Scenes are grouped into projects (e.g. one per campaign), so a server running several campaigns keeps their scenes apart. Replaces `/save` and `/load`.
+Save the current mix (playlist, effects, volumes, and whether music is playing) as a named scene, and switch scenes with one command. Scenes are grouped into projects (e.g. one per campaign), so a server running several campaigns keeps their scenes apart. Replaces `/save` and `/load`.
 
 ## User Story
 As a game master running two campaigns in one server, I want to save "tavern" and "storm at sea" scenes under each campaign and switch between them mid-session, so that changing the mood takes one command instead of rebuilding the mix.
 
 ## Acceptance Criteria
 - [ ] `/scene save <name>` saves the current setup into the active project; saving over an existing name updates it and says so
-- [ ] `/scene load <name>` stops the current audio, applies the scene, and starts whatever was playing when it was saved (music track and effects)
+- [ ] `/scene load <name>` stops the current audio, applies the scene, and resumes the music if it was playing when saved. Effects are loaded but never auto-play, even looping ones; the user always triggers them
 - [ ] If the bot isn't in voice, `/scene load` joins the caller's channel. If the caller isn't in voice either, it loads the setup without playing and says so.
 - [ ] `/scene list` shows the active project's scenes; `/scene delete <name>` removes one
 - [ ] `/project create <name>`, `/project switch <name>`, `/project list`, `/project delete <name>`
@@ -36,7 +36,7 @@ interface Scene {
   savedAt: string;            // ISO timestamp
   masterVolume: number;
   music: { tracks: Track[]; currentTrack: number; loop: boolean; volume: number; wasPlaying: boolean };
-  effects: { name: string; url: string; loop: boolean; volume: number; wasPlaying: boolean }[];
+  effects: { name: string; url: string; loop: boolean; volume: number }[]; // play state not saved: effects are user-triggered
 }
 interface GuildSceneFile {
   version: 1;

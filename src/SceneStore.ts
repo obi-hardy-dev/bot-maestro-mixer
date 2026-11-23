@@ -17,7 +17,6 @@ export interface SceneEffect {
     url: string;
     loop: boolean;
     volume: number;
-    wasPlaying: boolean;
 }
 
 export interface Scene {
@@ -139,7 +138,6 @@ export class SceneStore {
             url: String(e.url),
             loop: Boolean(e.loop),
             volume: typeof e.volume === 'number' ? e.volume : DEFAULT_VOLUME,
-            wasPlaying: false,
         }));
         if (tracks.length === 0 && effectList.length === 0)
             return;

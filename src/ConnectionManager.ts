@@ -187,15 +187,16 @@ class ConnectionManager {
                 // Only queued tracks can be resumed; a one-off /playurl track isn't in the queue
                 wasPlaying: musicPlayer.isPlaying && (musicPlayer.playingId?.startsWith('track') ?? false),
             },
-            effects: effectPlayer.effects.map(({ name, url, loop, volume, isPlaying }) =>
-                ({ name, url, loop, volume, wasPlaying: isPlaying })),
+            // Effects are always triggered by the user, so their play state isn't saved
+            effects: effectPlayer.effects.map(({ name, url, loop, volume }) => ({ name, url, loop, volume })),
         };
     }
 
     /**
      * Replaces the guild's mix with a scene: stops current audio, applies the
-     * playlist, effects and volumes, then starts whatever was playing when the
-     * scene was saved. Returns false if there's no voice connection to play on.
+     * playlist, effects and volumes, then resumes the music if it was playing
+     * when the scene was saved. Effects are loaded stopped; the user triggers
+     * them. Returns false if there's no voice connection to play on.
      */
     applyScene(guildId: string, scene: Scene): boolean {
         const connection = this.getConnection(guildId);
@@ -221,8 +222,6 @@ class ConnectionManager {
         const { music } = scene;
         if (music.wasPlaying && music.currentTrack >= 0 && music.currentTrack < music.tracks.length)
             musicPlayer.play(music.currentTrack);
-        for (const effect of scene.effects.filter(e => e.wasPlaying))
-            effectPlayer.play(effect.name);
 
         return true;
     }

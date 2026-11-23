@@ -21,7 +21,7 @@ export const scene = {
             .addStringOption(nameOption('Scene name (saving over an existing name updates it)', true)))
         .addSubcommand(sub => sub
             .setName('load')
-            .setDescription('Switch to a scene and start what was playing when it was saved')
+            .setDescription('Switch to a scene (resumes music if it was playing; effects wait for you)')
             .addStringOption(nameOption('Scene to load', true)))
         .addSubcommand(sub => sub
             .setName('list')
