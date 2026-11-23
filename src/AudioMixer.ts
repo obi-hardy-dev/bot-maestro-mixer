@@ -443,6 +443,9 @@ class DynamicAudioMixer extends EventEmitter {
                 this.addStream(stream.url, id, stream.loop, stream.volume);
             } else {
                 this.mixer.clearStreamGain(id);
+                // A one-shot stream finished on its own (not stopped by the user)
+                if (ended)
+                    this.emit('stream-ended', id);
             }
 
         });

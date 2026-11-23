@@ -158,8 +158,8 @@ export const toggleloop = {
         try {
             const connection = getConnection(interaction);
             const mplayer = connection.musicPlayer;
-            mplayer.loop = !mplayer.loop;
-            await interaction.reply(`${mplayer.loop ? 'Looping' : 'Not looping' } currently playing song: ${mplayer.currentlyPlaying()}`);
+            const loop = mplayer.toggleLoop();
+            await interaction.reply(`${loop ? 'Looping' : 'Not looping' } currently playing song: ${mplayer.currentlyPlaying()}`);
         } catch (error) {
             let errorMsg = 'Error occurred.';
             if (error instanceof Error)

@@ -11,17 +11,22 @@ import { DEFAULT_VOLUME } from '../utils/volume';
 let connectionManager: ConnectionManager;
 let io: SocketIOServer;
 
+/** Constant-time comparison of a provided credential against the expected one. */
+export const credentialMatches = (provided: unknown, expected: string): boolean => {
+    if (typeof provided !== 'string')
+        return false;
+    const a = Buffer.from(provided);
+    const b = Buffer.from(expected);
+    return a.length === b.length && timingSafeEqual(a, b);
+};
+
 /**
  * API Authentication middleware
  * Validates the shared secret in the Authorization header
  */
 const createAuthMiddleware = (secret: string) => {
-    const expected = Buffer.from(`Bearer ${secret}`);
-
     return (req: Request, res: Response, next: NextFunction): void => {
-        const provided = Buffer.from(req.headers.authorization ?? '');
-        const authorized = provided.length === expected.length && timingSafeEqual(provided, expected);
-        if (!authorized) {
+        if (!credentialMatches(req.headers.authorization, `Bearer ${secret}`)) {
             res.status(401).json({ success: false, error: 'Unauthorized' } as ApiResponse);
             return;
         }
@@ -130,7 +135,7 @@ export function startApiServer(connManager: ConnectionManager, port: number = 30
                     musicPlayer.remove(trackNum);
                     break;
                 case 'loop':
-                    musicPlayer.loop = !musicPlayer.loop;
+                    musicPlayer.toggleLoop();
                     break;
                 default:
                     res.status(400).json({ success: false, error: 'Unknown action' } as ApiResponse);
@@ -344,16 +349,31 @@ export function startApiServer(connManager: ConnectionManager, port: number = 30
         }
     });
 
-    // Socket.io connection handling
+    // Socket.io: same shared secret as the REST API, sent as { auth: { token } }
+    io.use((socket, next) => {
+        if (credentialMatches(socket.handshake.auth?.token, secret))
+            return next();
+        logger.warn(`Rejected unauthenticated WebSocket client: ${socket.id}`);
+        next(new Error('Unauthorized'));
+    });
+
     io.on('connection', (socket) => {
         logger.info(`WebSocket client connected: ${socket.id}`);
 
-        socket.on('subscribe', (guildId: string) => {
+        socket.on('subscribe', (guildId: unknown) => {
+            if (typeof guildId !== 'string')
+                return;
             socket.join(`guild:${guildId}`);
             logger.debug(`Client ${socket.id} subscribed to guild: ${guildId}`);
+            // Send the current state straight away so the client doesn't wait for a change
+            const state = connectionManager.getGuildState(guildId);
+            if (state)
+                socket.emit('event', { type: 'state-update', guildId, data: state } as WSEvent);
         });
 
-        socket.on('unsubscribe', (guildId: string) => {
+        socket.on('unsubscribe', (guildId: unknown) => {
+            if (typeof guildId !== 'string')
+                return;
             socket.leave(`guild:${guildId}`);
             logger.debug(`Client ${socket.id} unsubscribed from guild: ${guildId}`);
         });
@@ -361,6 +381,16 @@ export function startApiServer(connManager: ConnectionManager, port: number = 30
         socket.on('disconnect', () => {
             logger.info(`WebSocket client disconnected: ${socket.id}`);
         });
+    });
+
+    // Forward guild changes to subscribed clients
+    connManager.on('state-change', (guildId: string) => {
+        const state = connManager.getGuildState(guildId);
+        if (state)
+            broadcastEvent(guildId, 'state-update', state);
+    });
+    connManager.on('player-event', (guildId: string, type: WSEvent['type'], data: unknown) => {
+        broadcastEvent(guildId, type, data);
     });
 
     httpServer.listen(port, () => {
@@ -379,42 +409,4 @@ export function broadcastEvent(guildId: string, type: WSEvent['type'], data: unk
     io.to(`guild:${guildId}`).emit('event', event);
 }
 
-/**
- * Set up event forwarding from players to WebSocket clients
- */
-export function setupEventForwarding(guildId: string, connectionManager: ConnectionManager): void {
-    try {
-        const connection = connectionManager.getConnection(guildId);
-
-        // Music player events
-        connection.musicPlayer.on('track-change', (data) => {
-            broadcastEvent(guildId, 'track-change', data);
-        });
-        connection.musicPlayer.on('playback-status', (isPlaying) => {
-            broadcastEvent(guildId, 'playback-status', { isPlaying });
-        });
-        connection.musicPlayer.on('queue-update', (tracks) => {
-            broadcastEvent(guildId, 'queue-update', { tracks });
-        });
-        connection.musicPlayer.on('state-change', (state) => {
-            broadcastEvent(guildId, 'state-update', state);
-        });
-
-        // Effect player events
-        connection.effectPlayer.on('effect-started', (data) => {
-            broadcastEvent(guildId, 'effect-started', data);
-        });
-        connection.effectPlayer.on('effect-stopped', (data) => {
-            broadcastEvent(guildId, 'effect-stopped', data);
-        });
-        connection.effectPlayer.on('state-change', (state) => {
-            broadcastEvent(guildId, 'state-update', state);
-        });
-
-        logger.debug(`Event forwarding set up for guild: ${guildId}`);
-    } catch (error) {
-        logger.error(`Error setting up event forwarding: ${error instanceof Error ? error.message : error}`);
-    }
-}
-
-export default { startApiServer, broadcastEvent, setupEventForwarding };
+export default { startApiServer, broadcastEvent };

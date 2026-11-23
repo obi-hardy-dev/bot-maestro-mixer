@@ -77,6 +77,13 @@ export class MusicPlayer extends EventEmitter {
         this.emit('state-change', this.getState());
     }
 
+    /** Toggles looping of the current track; returns the new setting. */
+    toggleLoop(): boolean {
+        this.loop = !this.loop;
+        this.emit('state-change', this.getState());
+        return this.loop;
+    }
+
     remove(trackNum?: number): void {
         if (trackNum === undefined)
             trackNum = this.currentTrack;
@@ -100,7 +107,10 @@ export class MusicPlayer extends EventEmitter {
         this.length++;
 
         if (!track.name && track.url)
-            this.setInfoFromUrl(track.url, (title) => { track.trackName = title; });
+            this.setInfoFromUrl(track.url, (title) => {
+                track.trackName = title;
+                this.emit('queue-update', this.tracks);
+            });
 
         this.tracks.push(track);
         this.emit('queue-update', this.tracks);
@@ -116,7 +126,10 @@ export class MusicPlayer extends EventEmitter {
         this.length++;
 
         if (!name)
-            this.setInfoFromUrl(url, (title) => { track.trackName = title; });
+            this.setInfoFromUrl(url, (title) => {
+                track.trackName = title;
+                this.emit('queue-update', this.tracks);
+            });
 
 
         this.tracks.push(track);
@@ -214,6 +227,7 @@ export class MusicPlayer extends EventEmitter {
         } else {
             this.isPlaying = false;
             this.playingId = undefined;
+            this.emit('playback-status', false);
             logger.debug('No more tracks to play');
         }
     }
@@ -244,6 +258,7 @@ export class MusicPlayer extends EventEmitter {
         this.length = 0;
         this.loop = false;
         this.isPlaying = false;
+        this.emit('state-change', this.getState());
     }
 
 }

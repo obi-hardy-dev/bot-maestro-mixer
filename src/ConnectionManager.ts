@@ -1,10 +1,11 @@
 import { DiscordGatewayAdapterCreator, VoiceConnection, VoiceConnectionStatus, entersState, joinVoiceChannel } from '@discordjs/voice';
 import { Guild, VoiceBasedChannel } from 'discord.js';
+import { EventEmitter } from 'events';
 import DynamicAudioMixer from './AudioMixer';
 import MusicPlayer from './MusicPlayer';
 import SoundEffectManager from './SoundEffectManager';
 import logger from './utils/logger';
-import { GuildState } from './types/api';
+import { GuildState, WSEventType } from './types/api';
 import { assertVolume, DEFAULT_VOLUME } from './utils/volume';
 import SceneStore, { Scene } from './SceneStore';
 
@@ -17,13 +18,57 @@ export type Connection = {
     masterVolume: number;
 };
 
-class ConnectionManager {
+/** How long to gather changes before sending one combined state update. */
+export const STATE_CHANGE_DEBOUNCE_MS = 50;
+
+// Player events that are also forwarded on their own, for UI cues like "now playing"
+const NOTIFY_EVENTS: { music: WSEventType[], effects: WSEventType[] } = {
+    music: ['track-change'],
+    effects: ['effect-started', 'effect-stopped'],
+};
+const MUSIC_EVENTS = ['state-change', 'queue-update', 'playback-status', 'track-change'];
+const EFFECT_EVENTS = ['state-change', 'effects-update', 'playback-status', 'effect-started', 'effect-stopped'];
+
+/**
+ * Owns each guild's players and voice connection.
+ *
+ * Events:
+ * - `state-change (guildId)`: something in the guild changed. Bursts of changes
+ *   are combined into one event; read the new state with getGuildState().
+ * - `player-event (guildId, type, data)`: track changes and effect start/stop.
+ */
+class ConnectionManager extends EventEmitter {
     voiceConnections: Map<string, Connection>;
     readonly scenes: SceneStore;
+    private pendingStateChanges = new Map<string, NodeJS.Timeout>();
 
     constructor(sceneStore: SceneStore = new SceneStore()) {
+        super();
         this.voiceConnections = new Map<string, Connection>();
         this.scenes = sceneStore;
+    }
+
+    /** Queues one combined state-change event for the guild. */
+    private notifyStateChange(guildId: string): void {
+        if (this.pendingStateChanges.has(guildId))
+            return;
+        const timer = setTimeout(() => {
+            this.pendingStateChanges.delete(guildId);
+            this.emit('state-change', guildId);
+        }, STATE_CHANGE_DEBOUNCE_MS);
+        timer.unref();
+        this.pendingStateChanges.set(guildId, timer);
+    }
+
+    private watchPlayers(guildId: string, musicPlayer: MusicPlayer, effectPlayer: SoundEffectManager): void {
+        for (const event of MUSIC_EVENTS)
+            musicPlayer.on(event, () => this.notifyStateChange(guildId));
+        for (const event of EFFECT_EVENTS)
+            effectPlayer.on(event, () => this.notifyStateChange(guildId));
+        for (const type of NOTIFY_EVENTS.music)
+            musicPlayer.on(type, (data) => this.emit('player-event', guildId, type, data));
+        for (const type of NOTIFY_EVENTS.effects)
+            effectPlayer.on(type, (data) => this.emit('player-event', guildId, type, data));
     }
 
     getGuild(guild: Guild) : Connection {
@@ -37,6 +82,7 @@ class ConnectionManager {
                 masterVolume: DEFAULT_VOLUME,
             } as Connection;
 
+            this.watchPlayers(guild.id, connection.musicPlayer, connection.effectPlayer);
             this.voiceConnections.set(guild.id, connection);
         }
         return connection;
@@ -78,6 +124,11 @@ class ConnectionManager {
                 logger.info(`Silence timeout - disconnecting from guild: ${guild.id}`);
                 this.disconnect(guild.id);
             });
+            connection.mixer.on('stream-ended', (id: string) => {
+                if (id.startsWith('effect'))
+                    connection?.effectPlayer.markEnded(id.slice('effect'.length));
+            });
+            this.notifyStateChange(guild.id);
         }
 
         return connection;
@@ -89,6 +140,9 @@ class ConnectionManager {
         if (!connection)
             throw new Error('No connection to disconnect');
 
+        // Nothing keeps playing once we leave, so clear the playing flags
+        connection.musicPlayer.stop();
+        connection.effectPlayer.stopAll();
         connection.mixer?.destroy();
         try {
             connection.voiceConnection?.destroy();
@@ -97,6 +151,9 @@ class ConnectionManager {
         }
         connection.voiceConnection = undefined;
         connection.mixer = undefined;
+        connection.musicPlayer.player = undefined;
+        connection.effectPlayer.player = undefined;
+        this.notifyStateChange(id);
     }
 
     createConnection(voiceChannel: VoiceBasedChannel) : VoiceConnection {
@@ -231,6 +288,7 @@ class ConnectionManager {
         const connection = this.getConnection(guildId);
         connection.masterVolume = assertVolume(volume);
         connection.mixer?.setMasterVolume(connection.masterVolume);
+        this.notifyStateChange(guildId);
     }
 
     /**

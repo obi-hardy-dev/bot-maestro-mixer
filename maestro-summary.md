@@ -78,7 +78,7 @@ Maestro/
 ### Next
 - [x] Approved install scripts; bundled ffmpeg-static used everywhere (2026-11-17)
 - [x] API refuses to start without `BOT_API_SECRET`; constant-time auth check (2026-11-17)
-- [ ] Socket.IO events are unauthenticated (read-only). Fix with per-user tokens when maestro-web resumes.
+- [ ] Socket.IO requires the shared API secret, which a browser can't safely hold. maestro-web's server should issue short-lived per-user tokens (suggested order #3).
 - [x] Replaced deprecated `ephemeral` / `ready` (2026-11-17)
 - [x] Leaves an empty voice channel after a 2-minute grace period (`EMPTY_CHANNEL_TIMEOUT_MS`)
 - [x] ESLint (typescript-eslint + @stylistic) mirrors coding-styles; `npm run lint` / `lint:fix`. 9 `any` warnings left.
@@ -99,7 +99,7 @@ Maestro/
 
 ## Next Steps (Prioritized)
 1. Live-test volume and scenes in Discord (run `!maestroupdate` first), then merge `feature/volume-scenes`
-2. Wire up live events for the web (`setupEventForwarding` is never called) + Discord soundboard buttons
+2. ~~Live events for the web~~ (done: see `docs/features/feature-live-events.md`) + Discord soundboard buttons
 3. Web security, then the maestro-web dashboard
 4. Fades/crossfades (builds on the volume ramp), playlist import, uploaded sound files
 

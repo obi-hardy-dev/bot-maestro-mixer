@@ -114,6 +114,7 @@ class SoundEffectManager extends EventEmitter {
             throw new Error('Effect Manager | Effect not found');
 
         se.loop = !se.loop;
+        this.emit('effects-update', this.getState());
         return se.loop;
     }
 
@@ -142,6 +143,15 @@ class SoundEffectManager extends EventEmitter {
             effect.isPlaying = false;
             this.emit('effect-stopped', { name: effect.name });
         }
+    }
+
+    /** Marks an effect as stopped after it finished playing on its own. */
+    markEnded(name: string): void {
+        const effect = this.effects.find((e) => e.name === name);
+        if (!effect?.isPlaying)
+            return;
+        effect.isPlaying = false;
+        this.emit('effect-stopped', { name: effect.name });
     }
 
     togglePause(name: string) : boolean {
