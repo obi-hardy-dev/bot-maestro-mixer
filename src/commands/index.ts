@@ -2,6 +2,7 @@ import * as ping from './ping';
 import { volume } from './volume';
 import { scene } from './scene';
 import { project } from './project';
+import { soundboard } from './soundboard';
 import { join,
     leave,
     stop,
@@ -53,6 +54,7 @@ export default {
     playeffect,
     listeffects,
     showcontrols,
+    soundboard,
     clear,
     clearcache,
     volume,

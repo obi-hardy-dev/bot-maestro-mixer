@@ -40,8 +40,9 @@ Maestro/
 │   ├── MusicPlayer.ts        Playlist, loop, prev/next, music volume
 │   ├── SoundEffectManager.ts Named effects, loop/pause, per-effect volume
 │   ├── SceneStore.ts         Per-guild projects and scenes (JSON, atomic writes)
+│   ├── Soundboard.ts         /soundboard buttons: rendering, presses, live message updates
 │   ├── api/server.ts         Express + Socket.IO control API (default port 3001)
-│   ├── commands/             musicplayer, soundeffects, volume, scene, project, management (clear/showcontrols/clearcache), ping
+│   ├── commands/             musicplayer, soundeffects, volume, scene, project, soundboard, management (clear/showcontrols/clearcache), ping
 │   ├── types/api.ts          GuildState / ApiResponse / WSEvent shared shapes
 │   └── utils/                youtube (yt-dlp + cache), spotify, logger, RingBuffer, Interaction helper
 ├── tests/                    AudioMixer, MusicPlayer, SoundEffectManager, spotify, youtube
@@ -99,7 +100,7 @@ Maestro/
 
 ## Next Steps (Prioritized)
 1. Live-test volume and scenes in Discord (run `!maestroupdate` first), then merge `feature/volume-scenes`
-2. ~~Live events for the web~~ (done: see `docs/features/feature-live-events.md`) + Discord soundboard buttons
+2. ~~Live events for the web~~ + ~~Discord soundboard buttons~~ (done: `docs/features/feature-live-events.md`, `feature-soundboard.md`)
 3. Web security, then the maestro-web dashboard
 4. Fades/crossfades (builds on the volume ramp), playlist import, uploaded sound files
 

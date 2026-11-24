@@ -14,8 +14,13 @@ import { getConnection } from './utils/Interaction';
 import { Connection } from './ConnectionManager';
 import logger from './utils/logger';
 import { startApiServer } from './api/server';
+import { handleSoundboardButton, SOUNDBOARD_PREFIX, SoundboardTracker } from './Soundboard';
 
 export const connectionManagerInstance = new ConnectionManager();
+export const soundboardTracker = new SoundboardTracker(connectionManagerInstance);
+
+// Buttons posted by /showcontrols; other buttons (e.g. Spotify confirmations) are handled where they're posted
+const CONTROL_BUTTONS = new Set(['play', 'pause', 'prev', 'next', 'stop']);
 
 const client = new Client({
     intents: [
@@ -47,6 +52,13 @@ client.on('interactionCreate', async (interaction: Interaction) => {
     const customId = interaction.customId;
     const guild = interaction.guild;
     if (!guild)
+        return;
+
+    if (customId.startsWith(SOUNDBOARD_PREFIX)) {
+        await handleSoundboardButton(interaction, connectionManagerInstance, soundboardTracker, getConnection);
+        return;
+    }
+    if (!CONTROL_BUTTONS.has(customId))
         return;
 
     // Example logic for handling a button press
