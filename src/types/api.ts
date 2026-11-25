@@ -32,9 +32,17 @@ export interface GuildState {
     guildId: string;
     connected: boolean;
     voiceChannelId?: string;
+    voiceChannelName?: string;
     masterVolume: number;
     music: MusicPlayerState;
     effects: EffectManagerState;
+}
+
+// Projects and the active project's scenes
+export interface ScenesState {
+    activeProject: string;
+    projects: string[];
+    scenes: { name: string, savedAt: string }[];
 }
 
 // API request/response types

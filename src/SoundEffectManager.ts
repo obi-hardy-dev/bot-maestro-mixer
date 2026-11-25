@@ -81,6 +81,22 @@ class SoundEffectManager extends EventEmitter {
         this.emit('effects-update', this.getState());
     }
 
+    /**
+     * What a soundboard press does: a looping effect toggles on/off, a one-shot
+     * plays from the start. Returns whether the effect is playing afterwards.
+     */
+    trigger(name: string): boolean {
+        const effect = this.effects.find((e) => e.name === name);
+        if (!effect)
+            throw new Error('Effect Manager | Effect not found');
+        const wasPlaying = effect.isPlaying;
+        if (wasPlaying)
+            this.stop(name);
+        if (!effect.loop || !wasPlaying)
+            this.play(name);
+        return effect.isPlaying;
+    }
+
     isCurrentlyPlaying(name: string) : boolean {
         return this.effects.find((e) => e.name === name && e.isPlaying) !== undefined;
     }

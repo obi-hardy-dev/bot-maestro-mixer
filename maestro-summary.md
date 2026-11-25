@@ -18,7 +18,7 @@
 - ffmpeg-static: converts direct audio URLs to PCM
 - youtube-dl-exec (yt-dlp): downloads YouTube audio, cached in `.audio-cache/` and `.audio-cache-pcm/`
 - spotify-url-info: resolves Spotify links, which are then searched on YouTube
-- express ^5 + cors + socket.io ^4.8: control API and live events for the web dashboard
+- express ^5 + socket.io ^4.8: control API (server-to-server) and live events for the web dashboard
 - winston: logging
 - dotenv: config
 
@@ -42,6 +42,7 @@ Maestro/
 │   ├── SceneStore.ts         Per-guild projects and scenes (JSON, atomic writes)
 │   ├── Soundboard.ts         /soundboard buttons: rendering, presses, live message updates
 │   ├── api/server.ts         Express + Socket.IO control API (default port 3001)
+│   ├── api/web-token.ts      Signed short-lived socket tokens for dashboard browsers
 │   ├── commands/             musicplayer, soundeffects, volume, scene, project, soundboard, management (clear/showcontrols/clearcache), ping
 │   ├── types/api.ts          GuildState / ApiResponse / WSEvent shared shapes
 │   └── utils/                youtube (yt-dlp + cache), spotify, logger, RingBuffer, Interaction helper
@@ -59,7 +60,7 @@ Maestro/
 - Projects and scenes (`/project ...`, `/scene save|load|list|delete`): saved mixes per campaign, stored in `data/scenes/<guildId>.json`
 - Button controls via `/showcontrols`
 - Auto-disconnect after a silence timeout (through the mixer)
-- API endpoints: `/health`, `/guilds`, `/state/:guildId`, `/music/:guildId/:action`, `/effects/...`, `/state/:guildId/apply`
+- API endpoints (all return the full guild or scenes state): `/health`, `/guilds` (every server the bot is in), `/state/:guildId`, `/voice/:guildId/join|leave`, `/music/:guildId/play|toggle|next|prev|stop|add|remove|loop`, `/effects/:guildId/trigger|stop|stop-all|add|remove|loop`, `/volume/:guildId`, `/scenes/:guildId[/save|load|delete]`, `/projects/:guildId/create|switch|delete`. Works for any server the bot is in, not just ones already used.
 
 ### Known Issues
 
@@ -79,7 +80,7 @@ Maestro/
 ### Next
 - [x] Approved install scripts; bundled ffmpeg-static used everywhere (2026-11-17)
 - [x] API refuses to start without `BOT_API_SECRET`; constant-time auth check (2026-11-17)
-- [ ] Socket.IO requires the shared API secret, which a browser can't safely hold. maestro-web's server should issue short-lived per-user tokens (suggested order #3).
+- [x] Socket.IO accepts the shared secret or a short-lived signed web token limited to the user's guilds (2026-11-24)
 - [x] Replaced deprecated `ephemeral` / `ready` (2026-11-17)
 - [x] Leaves an empty voice channel after a 2-minute grace period (`EMPTY_CHANNEL_TIMEOUT_MS`)
 - [x] ESLint (typescript-eslint + @stylistic) mirrors coding-styles; `npm run lint` / `lint:fix`. 9 `any` warnings left.

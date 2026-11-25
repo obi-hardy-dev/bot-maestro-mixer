@@ -224,23 +224,15 @@ export async function handleSoundboardButton(
                 case 'fx':
                 case 'fi': {
                     const index = findEffectIndex(connection, kind, arg);
-                    const effect = effectPlayer.effects[index];
-                    const wasPlaying = effect.isPlaying;
                     page = Math.floor(index / EFFECTS_PER_PAGE);
-                    if (wasPlaying)
-                        effectPlayer.stop(effect.name);
-                    // Looping: each press toggles. One-shot: each press plays from the start.
-                    if (!effect.loop || !wasPlaying)
-                        effectPlayer.play(effect.name);
+                    effectPlayer.trigger(effectPlayer.effects[index].name);
                     break;
                 }
                 case 'music':
                     if (arg === 'next')
                         musicPlayer.next();
-                    else if (musicPlayer.playingId)
-                        musicPlayer.togglePause();
                     else
-                        musicPlayer.play(Math.max(0, musicPlayer.currentTrack));
+                        musicPlayer.togglePlay();
                     break;
                 case 'fx-stop':
                     effectPlayer.stopAll();

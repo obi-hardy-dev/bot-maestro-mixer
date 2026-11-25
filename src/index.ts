@@ -35,7 +35,10 @@ client.once('clientReady', () => {
 
     // Start the API server
     const apiPort = parseInt(process.env.BOT_API_PORT || '3001', 10);
-    startApiServer(connectionManagerInstance, apiPort);
+    startApiServer(connectionManagerInstance, {
+        guildIds: () => [...client.guilds.cache.keys()],
+        getGuild: (id) => client.guilds.cache.get(id),
+    }, apiPort);
 });
 
 client.on('guildCreate', async (guild) => {

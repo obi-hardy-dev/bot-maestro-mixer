@@ -197,36 +197,16 @@ class ConnectionManager extends EventEmitter {
             return null;
 
 
+        const voiceChannelId = connection.voiceConnection?.joinConfig?.channelId ?? undefined;
         return {
             guildId: guildId,
             connected: connection.voiceConnection !== undefined,
-            voiceChannelId: connection.voiceConnection?.joinConfig?.channelId ?? undefined,
+            voiceChannelId,
+            voiceChannelName: voiceChannelId ? connection.guild.channels?.cache.get(voiceChannelId)?.name : undefined,
             masterVolume: connection.masterVolume,
             music: connection.musicPlayer.getState(),
             effects: connection.effectPlayer.getState(),
         };
-    }
-
-    /**
-     * Apply state from API (for loading soundscapes)
-     */
-    applyGuildState(guildId: string, state: Partial<GuildState>): boolean {
-        const connection = this.voiceConnections.get(guildId);
-        if (!connection)
-            return false;
-
-
-        if (state.music)
-            connection.musicPlayer.setState(state.music);
-
-        if (state.effects)
-            connection.effectPlayer.setState(state.effects);
-
-        if (state.masterVolume !== undefined)
-            this.setMasterVolume(guildId, state.masterVolume);
-
-
-        return true;
     }
 
     /** Snapshot of the guild's current mix, ready to save as a scene. */
@@ -290,21 +270,6 @@ class ConnectionManager extends EventEmitter {
         connection.mixer?.setMasterVolume(connection.masterVolume);
         this.notifyStateChange(guildId);
     }
-
-    /**
-     * Get all connected guild IDs
-     */
-    getConnectedGuildIds(): string[] {
-        return Array.from(this.voiceConnections.keys());
-    }
-
-    /**
-     * Check if a guild has an active connection
-     */
-    hasConnection(guildId: string): boolean {
-        return this.voiceConnections.has(guildId);
-    }
-
 }
 
 export default ConnectionManager;

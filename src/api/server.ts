@@ -1,15 +1,29 @@
 import express, { Request, Response, NextFunction } from 'express';
-import cors from 'cors';
 import { timingSafeEqual } from 'crypto';
-import { createServer } from 'http';
-import { Server as SocketIOServer } from 'socket.io';
-import ConnectionManager from '../ConnectionManager';
+import { createServer, Server as HttpServer } from 'http';
+import { Server as SocketIOServer, Socket } from 'socket.io';
+import { Guild } from 'discord.js';
+import ConnectionManager, { Connection } from '../ConnectionManager';
 import logger from '../utils/logger';
-import { ApiResponse, GuildState, WSEvent } from '../types/api';
+import { ApiResponse, GuildState, ScenesState, WSEvent } from '../types/api';
 import { DEFAULT_VOLUME } from '../utils/volume';
+import { verifyWebToken } from './web-token';
 
-let connectionManager: ConnectionManager;
-let io: SocketIOServer;
+/** What the API needs to know about the bot's Discord servers. */
+export interface GuildDirectory {
+    /** Ids of every server the bot is in */
+    guildIds(): string[];
+    getGuild(id: string): Guild | undefined;
+}
+
+/** An error with the HTTP status to send back. */
+export class ApiError extends Error {
+    constructor(readonly status: number, message: string) {
+        super(message);
+    }
+}
+
+let io: SocketIOServer | undefined;
 
 /** Constant-time comparison of a provided credential against the expected one. */
 export const credentialMatches = (provided: unknown, expected: string): boolean => {
@@ -20,391 +34,351 @@ export const credentialMatches = (provided: unknown, expected: string): boolean 
     return a.length === b.length && timingSafeEqual(a, b);
 };
 
-/**
- * API Authentication middleware
- * Validates the shared secret in the Authorization header
- */
-const createAuthMiddleware = (secret: string) => {
-    return (req: Request, res: Response, next: NextFunction): void => {
+const createAuthMiddleware = (secret: string) =>
+    (req: Request, res: Response, next: NextFunction): void => {
         if (!credentialMatches(req.headers.authorization, `Bearer ${secret}`)) {
             res.status(401).json({ success: false, error: 'Unauthorized' } as ApiResponse);
             return;
         }
-
         next();
     };
+
+type Handler = (req: Request) => unknown;
+
+/** Wraps a handler: its return value becomes `data`; a thrown error becomes `error`. */
+const route = (label: string, handler: Handler) => (req: Request, res: Response): void => {
+    try {
+        res.json({ success: true, data: handler(req) } as ApiResponse<unknown>);
+    } catch (error) {
+        const status = error instanceof ApiError ? error.status : 400;
+        const message = error instanceof Error ? error.message : 'Bad request';
+        logger.warn(`API ${label} failed: ${message}`);
+        res.status(status).json({ success: false, error: message } as ApiResponse);
+    }
+};
+
+const param = (req: Request, name: string): string => {
+    const value = req.params[name];
+    return Array.isArray(value) ? value[0] : value;
+};
+
+const requireString = (value: unknown, field: string): string => {
+    if (typeof value !== 'string' || value.trim() === '')
+        throw new ApiError(400, `${field} required`);
+    return value;
 };
 
 /**
- * Start the API server. Refuses to start without BOT_API_SECRET so the
- * control API is never exposed unauthenticated.
+ * Builds the control API: REST for the dashboard's server (shared secret) and
+ * Socket.IO for live events (shared secret or a short-lived web token).
  */
-export function startApiServer(connManager: ConnectionManager, port: number = 3001): void {
-    const secret = process.env.BOT_API_SECRET;
-    if (!secret) {
-        logger.warn('BOT_API_SECRET not set - control API disabled (bot still runs)');
-        return;
-    }
-
-    connectionManager = connManager;
-
+export function createApiServer(manager: ConnectionManager, directory: GuildDirectory, secret: string): HttpServer {
     const app = express();
     const httpServer = createServer(app);
 
-    // Socket.io setup
+    // Only the dashboard's browser connects to the socket; REST is server-to-server
     io = new SocketIOServer(httpServer, {
-        cors: {
-            origin: process.env.WEB_URL || 'http://localhost:3000',
-            methods: ['GET', 'POST'],
-        },
+        cors: { origin: process.env.WEB_URL || 'http://localhost:3000', methods: ['GET', 'POST'] },
     });
 
-    // Middleware
-    app.use(cors({
-        origin: process.env.WEB_URL || 'http://localhost:3000',
-    }));
     app.use(express.json());
     app.use(createAuthMiddleware(secret));
 
-    // Health check endpoint
-    app.get('/health', (_req: Request, res: Response) => {
-        res.json({ success: true, data: { status: 'ok' } });
-    });
+    /** The guild's players, created on first use for any server the bot is in. */
+    const guildConnection = (guildId: string): Connection => {
+        const existing = manager.voiceConnections.get(guildId);
+        if (existing)
+            return existing;
+        const guild = directory.getGuild(guildId);
+        if (!guild)
+            throw new ApiError(404, 'Maestro is not in that server');
+        return manager.getGuild(guild);
+    };
 
-    // Get guild state
-    app.get('/state/:guildId', (req: Request, res: Response) => {
-        const { guildId } = req.params;
+    const guildState = (guildId: string): GuildState => {
+        guildConnection(guildId);
+        return manager.getGuildState(guildId)!;
+    };
 
-        try {
-            const state = connectionManager.getGuildState(guildId);
-            if (!state) {
-                res.status(404).json({ success: false, error: 'Guild not found or not connected' } as ApiResponse);
-                return;
+    const requireVoice = (connection: Connection): void => {
+        if (!connection.mixer)
+            throw new ApiError(409, 'Maestro isn\'t in a voice channel. Join one first.');
+    };
+
+    const scenesState = (guildId: string): ScenesState => {
+        guildConnection(guildId);
+        const store = manager.scenes;
+        return {
+            activeProject: store.getActiveProject(guildId),
+            projects: store.listProjects(guildId),
+            scenes: store.listScenes(guildId),
+        };
+    };
+
+    app.get('/health', route('health', () => ({ status: 'ok' })));
+
+    app.get('/guilds', route('guilds', () => directory.guildIds()));
+
+    app.get('/state/:guildId', route('state', req => guildState(param(req, 'guildId'))));
+
+    // Join the given user's current voice channel, or leave
+    app.post('/voice/:guildId/:action', route('voice', req => {
+        const guildId = param(req, 'guildId');
+        const connection = guildConnection(guildId);
+        switch (param(req, 'action')) {
+            case 'join': {
+                const userId = requireString(req.body?.userId, 'userId');
+                const channel = connection.guild.voiceStates.cache.get(userId)?.channel;
+                if (!channel)
+                    throw new ApiError(409, 'Join a voice channel in Discord first, then try again.');
+                manager.connect(connection.guild, channel);
+                break;
             }
-            res.json({ success: true, data: state } as ApiResponse<GuildState>);
-        } catch (error) {
-            logger.error(`API Error getting state: ${error instanceof Error ? error.message : error}`);
-            res.status(500).json({ success: false, error: 'Internal server error' } as ApiResponse);
+            case 'leave':
+                if (connection.voiceConnection)
+                    manager.disconnect(guildId);
+                break;
+            default:
+                throw new ApiError(400, 'Unknown action');
         }
-    });
+        return guildState(guildId);
+    }));
 
-    // Get all connected guilds
-    app.get('/guilds', (_req: Request, res: Response) => {
-        try {
-            const guildIds = connectionManager.getConnectedGuildIds();
-            res.json({ success: true, data: guildIds } as ApiResponse<string[]>);
-        } catch (error) {
-            logger.error(`API Error getting guilds: ${error instanceof Error ? error.message : error}`);
-            res.status(500).json({ success: false, error: 'Internal server error' } as ApiResponse);
+    app.post('/music/:guildId/:action', route('music', req => {
+        const guildId = param(req, 'guildId');
+        const connection = guildConnection(guildId);
+        const { musicPlayer } = connection;
+        const { trackNum, url, name } = req.body ?? {};
+        switch (param(req, 'action')) {
+            case 'play':
+                requireVoice(connection);
+                musicPlayer.play(typeof trackNum === 'number' ? trackNum : undefined);
+                break;
+            case 'toggle':
+                requireVoice(connection);
+                musicPlayer.togglePlay();
+                break;
+            case 'next':
+                requireVoice(connection);
+                musicPlayer.next();
+                break;
+            case 'prev':
+                requireVoice(connection);
+                musicPlayer.prev();
+                break;
+            case 'stop':
+                musicPlayer.stop();
+                break;
+            case 'add':
+                musicPlayer.addFromUrl(requireString(url, 'url'), typeof name === 'string' && name ? name : undefined);
+                break;
+            case 'remove':
+                if (typeof trackNum !== 'number' || !musicPlayer.tracks[trackNum])
+                    throw new ApiError(400, 'Valid trackNum required');
+                musicPlayer.remove(trackNum);
+                break;
+            case 'loop':
+                musicPlayer.toggleLoop();
+                break;
+            default:
+                throw new ApiError(400, 'Unknown action');
         }
-    });
+        return guildState(guildId);
+    }));
 
-    // Music control endpoints
-    app.post('/music/:guildId/:action', (req: Request, res: Response) => {
-        const { guildId, action } = req.params;
-        const { trackNum, url, name } = req.body;
-
-        try {
-            const connection = connectionManager.getConnection(guildId);
-            const musicPlayer = connection.musicPlayer;
-
-            switch (action) {
-                case 'play':
-                    musicPlayer.play(trackNum);
-                    break;
-                case 'pause':
-                    musicPlayer.togglePause();
-                    break;
-                case 'next':
-                    musicPlayer.next();
-                    break;
-                case 'prev':
-                    musicPlayer.prev();
-                    break;
-                case 'stop':
-                    musicPlayer.stop();
-                    break;
-                case 'add':
-                    if (!url) {
-                        res.status(400).json({ success: false, error: 'URL required' } as ApiResponse);
-                        return;
-                    }
-                    musicPlayer.addFromUrl(url, name);
-                    break;
-                case 'remove':
-                    musicPlayer.remove(trackNum);
-                    break;
-                case 'loop':
-                    musicPlayer.toggleLoop();
-                    break;
-                default:
-                    res.status(400).json({ success: false, error: 'Unknown action' } as ApiResponse);
-                    return;
+    app.post('/effects/:guildId/:action', route('effects', req => {
+        const guildId = param(req, 'guildId');
+        const connection = guildConnection(guildId);
+        const { effectPlayer } = connection;
+        const { name, url, loop, volume } = req.body ?? {};
+        switch (param(req, 'action')) {
+            case 'trigger':
+                requireVoice(connection);
+                effectPlayer.trigger(requireString(name, 'name'));
+                break;
+            case 'stop':
+                if (connection.mixer)
+                    effectPlayer.stop(requireString(name, 'name'));
+                break;
+            case 'stop-all':
+                effectPlayer.stopAll();
+                break;
+            case 'add': {
+                const effectName = requireString(name, 'name').trim();
+                if (effectPlayer.effects.some(e => e.name === effectName))
+                    throw new ApiError(409, `An effect called "${effectName}" already exists`);
+                effectPlayer.add(requireString(url, 'url'), effectName, loop === true, typeof volume === 'number' ? volume : DEFAULT_VOLUME);
+                break;
             }
-
-            res.json({ success: true, data: musicPlayer.getState() });
-        } catch (error) {
-            logger.error(`API Error music/${action}: ${error instanceof Error ? error.message : error}`);
-            res.status(500).json({ success: false, error: error instanceof Error ? error.message : 'Internal server error' } as ApiResponse);
-        }
-    });
-
-    // Effect control endpoints
-    app.post('/effects/:guildId/:action', (req: Request, res: Response) => {
-        const { guildId, action } = req.params;
-        const { name, url, loop, volume } = req.body;
-
-        try {
-            const connection = connectionManager.getConnection(guildId);
-            const effectPlayer = connection.effectPlayer;
-
-            switch (action) {
-                case 'play':
-                    if (!name) {
-                        res.status(400).json({ success: false, error: 'Effect name required' } as ApiResponse);
-                        return;
-                    }
-                    effectPlayer.play(name);
-                    break;
-                case 'stop':
-                    if (!name) {
-                        res.status(400).json({ success: false, error: 'Effect name required' } as ApiResponse);
-                        return;
-                    }
-                    effectPlayer.stop(name);
-                    break;
-                case 'pause':
-                    if (!name) {
-                        res.status(400).json({ success: false, error: 'Effect name required' } as ApiResponse);
-                        return;
-                    }
-                    effectPlayer.togglePause(name);
-                    break;
-                case 'add':
-                    if (!url || !name) {
-                        res.status(400).json({ success: false, error: 'URL and name required' } as ApiResponse);
-                        return;
-                    }
-                    effectPlayer.add(url, name, loop ?? false, volume ?? DEFAULT_VOLUME);
-                    break;
-                case 'remove':
-                    if (!name) {
-                        res.status(400).json({ success: false, error: 'Effect name required' } as ApiResponse);
-                        return;
-                    }
-                    effectPlayer.remove(name);
-                    break;
-                case 'loop':
-                    if (!name) {
-                        res.status(400).json({ success: false, error: 'Effect name required' } as ApiResponse);
-                        return;
-                    }
-                    effectPlayer.toggleLoop(name);
-                    break;
-                default:
-                    res.status(400).json({ success: false, error: 'Unknown action' } as ApiResponse);
-                    return;
+            case 'remove': {
+                const effectName = requireString(name, 'name');
+                if (connection.mixer)
+                    effectPlayer.stop(effectName);
+                effectPlayer.remove(effectName);
+                break;
             }
-
-            res.json({ success: true, data: effectPlayer.getState() });
-        } catch (error) {
-            logger.error(`API Error effects/${action}: ${error instanceof Error ? error.message : error}`);
-            res.status(500).json({ success: false, error: error instanceof Error ? error.message : 'Internal server error' } as ApiResponse);
+            case 'loop':
+                effectPlayer.toggleLoop(requireString(name, 'name'));
+                break;
+            default:
+                throw new ApiError(400, 'Unknown action');
         }
-    });
+        return guildState(guildId);
+    }));
 
     // Set master, music or effect volume (0-100)
-    app.post('/volume/:guildId', (req: Request, res: Response) => {
-        const { guildId } = req.params;
-        const { target, name, volume } = req.body as { target?: string, name?: string, volume?: number };
-
-        try {
-            if (typeof volume !== 'number') {
-                res.status(400).json({ success: false, error: 'volume (0-100) required' } as ApiResponse);
-                return;
-            }
-            const connection = connectionManager.getConnection(guildId);
-            switch (target) {
-                case 'master':
-                    connectionManager.setMasterVolume(guildId, volume);
-                    break;
-                case 'music':
-                    connection.musicPlayer.setVolume(volume);
-                    break;
-                case 'effect':
-                    if (!name) {
-                        res.status(400).json({ success: false, error: 'Effect name required' } as ApiResponse);
-                        return;
-                    }
-                    connection.effectPlayer.setVolume(name, volume);
-                    break;
-                default:
-                    res.status(400).json({ success: false, error: 'target must be master, music or effect' } as ApiResponse);
-                    return;
-            }
-            res.json({ success: true, data: connectionManager.getGuildState(guildId) } as ApiResponse<GuildState>);
-        } catch (error) {
-            logger.error(`API Error setting volume: ${error instanceof Error ? error.message : error}`);
-            res.status(400).json({ success: false, error: error instanceof Error ? error.message : 'Bad request' } as ApiResponse);
+    app.post('/volume/:guildId', route('volume', req => {
+        const guildId = param(req, 'guildId');
+        const connection = guildConnection(guildId);
+        const { target, name, volume } = req.body ?? {};
+        if (typeof volume !== 'number')
+            throw new ApiError(400, 'volume (0-100) required');
+        switch (target) {
+            case 'master':
+                manager.setMasterVolume(guildId, volume);
+                break;
+            case 'music':
+                connection.musicPlayer.setVolume(volume);
+                break;
+            case 'effect':
+                connection.effectPlayer.setVolume(requireString(name, 'name'), volume);
+                break;
+            default:
+                throw new ApiError(400, 'target must be master, music or effect');
         }
-    });
+        return guildState(guildId);
+    }));
 
-    // Scenes in the guild's active project
-    app.get('/scenes/:guildId', (req: Request, res: Response) => {
-        const { guildId } = req.params;
-        const store = connectionManager.scenes;
-        try {
-            res.json({
-                success: true,
-                data: {
-                    activeProject: store.getActiveProject(guildId),
-                    projects: store.listProjects(guildId),
-                    scenes: store.listScenes(guildId),
-                },
-            });
-        } catch (error) {
-            logger.error(`API Error listing scenes: ${error instanceof Error ? error.message : error}`);
-            res.status(500).json({ success: false, error: 'Internal server error' } as ApiResponse);
+    // Projects and the active project's scenes
+    app.get('/scenes/:guildId', route('scenes', req => scenesState(param(req, 'guildId'))));
+
+    app.post('/scenes/:guildId/:action', route('scenes', req => {
+        const guildId = param(req, 'guildId');
+        guildConnection(guildId);
+        const name = requireString(req.body?.name, 'name');
+        const store = manager.scenes;
+        switch (param(req, 'action')) {
+            case 'save':
+                store.saveScene(guildId, manager.captureScene(guildId, name));
+                break;
+            case 'load':
+                manager.applyScene(guildId, store.getScene(guildId, name));
+                break;
+            case 'delete':
+                store.deleteScene(guildId, name);
+                break;
+            default:
+                throw new ApiError(400, 'Unknown action');
         }
-    });
+        return scenesState(guildId);
+    }));
 
-    app.post('/scenes/:guildId/:action', (req: Request, res: Response) => {
-        const { guildId, action } = req.params;
-        const { name } = req.body as { name?: string };
-        const store = connectionManager.scenes;
-        if (!name) {
-            res.status(400).json({ success: false, error: 'Scene name required' } as ApiResponse);
-            return;
+    app.post('/projects/:guildId/:action', route('projects', req => {
+        const guildId = param(req, 'guildId');
+        guildConnection(guildId);
+        const name = requireString(req.body?.name, 'name');
+        const store = manager.scenes;
+        switch (param(req, 'action')) {
+            case 'create':
+                store.createProject(guildId, name);
+                break;
+            case 'switch':
+                store.switchProject(guildId, name);
+                break;
+            case 'delete':
+                store.deleteProject(guildId, name);
+                break;
+            default:
+                throw new ApiError(400, 'Unknown action');
         }
+        return scenesState(guildId);
+    }));
 
-        try {
-            switch (action) {
-                case 'save': {
-                    const replaced = store.saveScene(guildId, connectionManager.captureScene(guildId, name));
-                    res.json({ success: true, data: { name, replaced } });
-                    return;
-                }
-                case 'load': {
-                    const playing = connectionManager.applyScene(guildId, store.getScene(guildId, name));
-                    res.json({ success: true, data: { playing, state: connectionManager.getGuildState(guildId) } });
-                    return;
-                }
-                case 'delete':
-                    res.json({ success: true, data: { name: store.deleteScene(guildId, name) } });
-                    return;
-                default:
-                    res.status(400).json({ success: false, error: 'Unknown action' } as ApiResponse);
-            }
-        } catch (error) {
-            logger.error(`API Error scenes/${action}: ${error instanceof Error ? error.message : error}`);
-            res.status(400).json({ success: false, error: error instanceof Error ? error.message : 'Bad request' } as ApiResponse);
-        }
-    });
-
-    app.post('/projects/:guildId/:action', (req: Request, res: Response) => {
-        const { guildId, action } = req.params;
-        const { name } = req.body as { name?: string };
-        const store = connectionManager.scenes;
-        if (!name) {
-            res.status(400).json({ success: false, error: 'Project name required' } as ApiResponse);
-            return;
-        }
-
-        try {
-            switch (action) {
-                case 'create':
-                    res.json({ success: true, data: { name: store.createProject(guildId, name) } });
-                    return;
-                case 'switch':
-                    res.json({ success: true, data: { name: store.switchProject(guildId, name) } });
-                    return;
-                case 'delete':
-                    res.json({ success: true, data: { name: store.deleteProject(guildId, name) } });
-                    return;
-                default:
-                    res.status(400).json({ success: false, error: 'Unknown action' } as ApiResponse);
-            }
-        } catch (error) {
-            logger.error(`API Error projects/${action}: ${error instanceof Error ? error.message : error}`);
-            res.status(400).json({ success: false, error: error instanceof Error ? error.message : 'Bad request' } as ApiResponse);
-        }
-    });
-
-    // Apply full state (for loading soundscapes)
-    app.post('/state/:guildId/apply', (req: Request, res: Response) => {
-        const { guildId } = req.params;
-        const state: Partial<GuildState> = req.body;
-
-        try {
-            const success = connectionManager.applyGuildState(guildId, state);
-            if (!success) {
-                res.status(404).json({ success: false, error: 'Guild not found or not connected' } as ApiResponse);
-                return;
-            }
-            const newState = connectionManager.getGuildState(guildId);
-            res.json({ success: true, data: newState });
-        } catch (error) {
-            logger.error(`API Error applying state: ${error instanceof Error ? error.message : error}`);
-            res.status(500).json({ success: false, error: 'Internal server error' } as ApiResponse);
-        }
-    });
-
-    // Socket.io: same shared secret as the REST API, sent as { auth: { token } }
+    // Socket.IO: the shared secret (full access) or a web token (only its guilds)
     io.use((socket, next) => {
-        if (credentialMatches(socket.handshake.auth?.token, secret))
+        const token: unknown = socket.handshake.auth?.token;
+        if (credentialMatches(token, secret)) {
+            socket.data.allowedGuilds = undefined;
             return next();
-        logger.warn(`Rejected unauthenticated WebSocket client: ${socket.id}`);
-        next(new Error('Unauthorized'));
+        }
+        const claims = verifyWebToken(token, secret);
+        if (!claims) {
+            logger.warn(`Rejected WebSocket client without a valid token: ${socket.id}`);
+            return next(new Error('Unauthorized'));
+        }
+        socket.data.allowedGuilds = claims.guilds;
+        socket.data.expiresAt = claims.exp;
+        next();
     });
 
-    io.on('connection', (socket) => {
+    io.on('connection', (socket: Socket) => {
         logger.info(`WebSocket client connected: ${socket.id}`);
+
+        // Web tokens are short-lived; drop the socket when it expires so the client re-checks access
+        const expiresAt: number | undefined = socket.data.expiresAt;
+        const expiry = expiresAt ? setTimeout(() => socket.disconnect(true), Math.max(0, expiresAt - Date.now())) : undefined;
 
         socket.on('subscribe', (guildId: unknown) => {
             if (typeof guildId !== 'string')
                 return;
+            const allowed: string[] | undefined = socket.data.allowedGuilds;
+            if (allowed && !allowed.includes(guildId)) {
+                socket.emit('subscribe-error', { guildId, error: 'Not allowed' });
+                return;
+            }
             socket.join(`guild:${guildId}`);
             logger.debug(`Client ${socket.id} subscribed to guild: ${guildId}`);
             // Send the current state straight away so the client doesn't wait for a change
-            const state = connectionManager.getGuildState(guildId);
-            if (state)
-                socket.emit('event', { type: 'state-update', guildId, data: state } as WSEvent);
+            try {
+                socket.emit('event', { type: 'state-update', guildId, data: guildState(guildId) } as WSEvent);
+            } catch {
+                socket.emit('subscribe-error', { guildId, error: 'Maestro is not in that server' });
+            }
         });
 
         socket.on('unsubscribe', (guildId: unknown) => {
-            if (typeof guildId !== 'string')
-                return;
-            socket.leave(`guild:${guildId}`);
-            logger.debug(`Client ${socket.id} unsubscribed from guild: ${guildId}`);
+            if (typeof guildId === 'string')
+                socket.leave(`guild:${guildId}`);
         });
 
         socket.on('disconnect', () => {
+            clearTimeout(expiry);
             logger.info(`WebSocket client disconnected: ${socket.id}`);
         });
     });
 
     // Forward guild changes to subscribed clients
-    connManager.on('state-change', (guildId: string) => {
-        const state = connManager.getGuildState(guildId);
+    manager.on('state-change', (guildId: string) => {
+        const state = manager.getGuildState(guildId);
         if (state)
             broadcastEvent(guildId, 'state-update', state);
     });
-    connManager.on('player-event', (guildId: string, type: WSEvent['type'], data: unknown) => {
+    manager.on('player-event', (guildId: string, type: WSEvent['type'], data: unknown) => {
         broadcastEvent(guildId, type, data);
     });
 
-    httpServer.listen(port, () => {
+    return httpServer;
+}
+
+/**
+ * Starts the API server. Refuses to start without BOT_API_SECRET so the
+ * control API is never exposed unauthenticated.
+ */
+export function startApiServer(manager: ConnectionManager, directory: GuildDirectory, port = 3001): void {
+    const secret = process.env.BOT_API_SECRET;
+    if (!secret) {
+        logger.warn('BOT_API_SECRET not set - control API disabled (bot still runs)');
+        return;
+    }
+    createApiServer(manager, directory, secret).listen(port, () => {
         logger.info(`API server running on port ${port}`);
     });
 }
 
-/**
- * Broadcast a state change event to all subscribed clients
- */
+/** Broadcasts an event to every client subscribed to the guild. */
 export function broadcastEvent(guildId: string, type: WSEvent['type'], data: unknown): void {
     if (!io)
         return;
-
     const event: WSEvent = { type, guildId, data };
     io.to(`guild:${guildId}`).emit('event', event);
 }

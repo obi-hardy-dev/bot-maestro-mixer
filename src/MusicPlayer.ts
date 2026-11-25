@@ -77,6 +77,14 @@ export class MusicPlayer extends EventEmitter {
         this.emit('state-change', this.getState());
     }
 
+    /** Pauses or resumes the current track, or starts the playlist if nothing is loaded. */
+    togglePlay(): void {
+        if (this.playingId)
+            this.togglePause();
+        else
+            this.play(Math.max(0, this.currentTrack));
+    }
+
     /** Toggles looping of the current track; returns the new setting. */
     toggleLoop(): boolean {
         this.loop = !this.loop;
