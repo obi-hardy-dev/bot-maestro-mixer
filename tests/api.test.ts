@@ -195,6 +195,23 @@ describe('control API', () => {
             expect(await once(socket, 'subscribe-error')).toEqual({ guildId: OTHER_GUILD, error: 'Not allowed' });
         });
 
+        it('sets volume live over the socket, only for its own guilds', async () => {
+            const token = createWebToken({ userId: 'u1', guilds: [GUILD], exp: Date.now() + 60_000 }, SECRET);
+            const socket = open(token);
+            await once(socket, 'connect');
+            const setVolume = (payload: object) =>
+                new Promise<{ ok: boolean, error?: string }>(resolve => socket.emit('set-volume', payload, resolve));
+
+            expect(await setVolume({ guildId: GUILD, target: 'master', volume: 40 })).toEqual({ ok: true });
+            expect(manager.getGuildState(GUILD)?.masterVolume).toBe(40);
+            expect(await setVolume({ guildId: GUILD, target: 'music', volume: 25 })).toEqual({ ok: true });
+            expect(manager.getGuildState(GUILD)?.music.volume).toBe(25);
+
+            expect(await setVolume({ guildId: OTHER_GUILD, target: 'master', volume: 10 })).toEqual({ ok: false, error: 'Not allowed' });
+            expect((await setVolume({ guildId: GUILD, target: 'master', volume: 150 })).ok).toBe(false);
+            expect((await setVolume({ guildId: GUILD, target: 'effect', name: 'missing', volume: 50 })).ok).toBe(false);
+        });
+
         it('disconnects a web-token socket when the token expires', async () => {
             const token = createWebToken({ userId: 'u1', guilds: [GUILD], exp: Date.now() + 300 }, SECRET);
             const socket = open(token);

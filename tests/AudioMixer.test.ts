@@ -1,4 +1,4 @@
-import { AudioMixingTransform } from '../src/AudioMixer';
+import { AudioMixingTransform, MIX_LEAD_MS } from '../src/AudioMixer';
 import { Readable } from 'stream';
 
 describe('AudioMixingTransform', () => {
@@ -212,6 +212,40 @@ describe('AudioMixingTransform', () => {
             // Should not throw
             expect(mixer.pauseAll()).toBe(false);
             expect(mixer.playAll()).toBe(true);
+        });
+    });
+
+    describe('output timing', () => {
+        const bytesPerMs = 48000 * 2 * 2 / 1000;
+        const internals = () => mixer as unknown as { getBufferSize(): number, lastTimestamp: bigint };
+
+        it('starts MIX_LEAD_MS ahead, then keeps pace with the clock in whole stereo frames', () => {
+            const first = internals().getBufferSize();
+            expect(first).toBe(MIX_LEAD_MS * bytesPerMs);
+            const next = internals().getBufferSize();
+            expect(next % 4).toBe(0);
+            expect(next).toBeLessThan(first);
+        });
+
+        it('does not add another lead when a stream is paused', () => {
+            internals().getBufferSize();
+            mixer.addStream(new Readable({ read() {} }), 'music');
+            mixer.pauseStream('music');
+            expect(internals().getBufferSize()).toBeLessThan(MIX_LEAD_MS * bytesPerMs / 2);
+        });
+
+        it('carries fractions of a frame over instead of dropping them', () => {
+            const m = internals();
+            m.getBufferSize();
+            // 1000 ticks of 10.01 ms = 10.01 s = 480480 frames; dropping fractions would lose ~480
+            let total = 0;
+            let t = m.lastTimestamp;
+            for (let i = 0; i < 1000; i++) {
+                t += BigInt(10_010_000);
+                jest.spyOn(process.hrtime, 'bigint').mockReturnValueOnce(t);
+                total += m.getBufferSize();
+            }
+            expect(total / 4).toBe(480480);
         });
     });
 

@@ -41,6 +41,10 @@ async function fetchAudioStream(url: string): Promise<FetchResult> {
 
 const MB = 1024 * 1024;
 
+// Audio queued ahead of Discord's playback when the mixer starts. Every volume change
+// and trigger waits behind this, so it's kept small; it only needs to cover timer jitter.
+export const MIX_LEAD_MS = 200;
+
 // Volume changes ramp linearly over this long to avoid audible clicks
 const GAIN_RAMP_MS = 50;
 
@@ -208,7 +212,7 @@ export class AudioMixingTransform extends Transform {
     private sampleRate = 48000;
     private bitDepth = 16;
     private channels = 2;
-    private initialDurationMs = 500;
+    private pendingFrames = 0;
     private silenceInterval: NodeJS.Timeout | undefined;
     private silenceTimeout: number;
     private bytesPerSample = this.bitDepth / 8;
@@ -226,20 +230,20 @@ export class AudioMixingTransform extends Transform {
         }, this.mixingInterval);
     }
 
+    /**
+     * Bytes of audio to produce for the time since the last call. The first call returns
+     * MIX_LEAD_MS of audio; after that output keeps pace with the clock. Fractions of a frame
+     * carry over so the lead doesn't slowly drain, and sizes stay whole stereo frames.
+     */
     getBufferSize() {
         const now = process.hrtime.bigint();
-        if (!this.lastTimestamp) {
-            this.lastTimestamp = now;
-            return this.sampleRate * this.channels * this.bytesPerSample * (this.initialDurationMs / 1000);
-        }
-        const elapsedTime = Number(now - this.lastTimestamp) / 1e6; // Convert to milliseconds
-
+        const elapsedMs = this.lastTimestamp ? Number(now - this.lastTimestamp) / 1e6 : MIX_LEAD_MS;
         this.lastTimestamp = now;
 
-        const samples = this.sampleRate * elapsedTime / 1000;
-        let bufferSize = samples * this.channels * this.bytesPerSample;
-        bufferSize = bufferSize - (bufferSize % 2);
-        return bufferSize;
+        this.pendingFrames += this.sampleRate * elapsedMs / 1000;
+        const frames = Math.floor(this.pendingFrames);
+        this.pendingFrames -= frames;
+        return frames * this.channels * this.bytesPerSample;
     }
 
     mixAndOutput() {
@@ -332,7 +336,6 @@ export class AudioMixingTransform extends Transform {
         if (!buffer)
             throw new Error('Unable to find stream.');
         buffer.setPause(true);
-        this.lastTimestamp = undefined;
     }
 
     playStream(name: string) {

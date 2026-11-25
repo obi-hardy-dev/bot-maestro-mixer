@@ -81,6 +81,8 @@ Maestro/
 - [x] Approved install scripts; bundled ffmpeg-static used everywhere (2026-11-17)
 - [x] API refuses to start without `BOT_API_SECRET`; constant-time auth check (2026-11-17)
 - [x] Socket.IO accepts the shared secret or a short-lived signed web token limited to the user's guilds (2026-11-24)
+- [x] Live volume over the socket (`set-volume` with an ack), same guild rules as `subscribe` (2026-11-25)
+- [x] Mixer lead cut from 500 ms to 200 ms (`MIX_LEAD_MS`); pausing no longer adds another 500 ms; output keeps fractional frames so the lead doesn't drain (2026-11-25)
 - [x] Replaced deprecated `ephemeral` / `ready` (2026-11-17)
 - [x] Leaves an empty voice channel after a 2-minute grace period (`EMPTY_CHANNEL_TIMEOUT_MS`)
 - [x] ESLint (typescript-eslint + @stylistic) mirrors coding-styles; `npm run lint` / `lint:fix`. 9 `any` warnings left.

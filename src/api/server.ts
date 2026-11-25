@@ -226,11 +226,10 @@ export function createApiServer(manager: ConnectionManager, directory: GuildDire
         return guildState(guildId);
     }));
 
-    // Set master, music or effect volume (0-100)
-    app.post('/volume/:guildId', route('volume', req => {
-        const guildId = param(req, 'guildId');
+    // Shared by the REST route and the live socket
+    const applyVolume = (guildId: string, body: { target?: unknown, name?: unknown, volume?: unknown }): void => {
         const connection = guildConnection(guildId);
-        const { target, name, volume } = req.body ?? {};
+        const { target, name, volume } = body;
         if (typeof volume !== 'number')
             throw new ApiError(400, 'volume (0-100) required');
         switch (target) {
@@ -246,6 +245,12 @@ export function createApiServer(manager: ConnectionManager, directory: GuildDire
             default:
                 throw new ApiError(400, 'target must be master, music or effect');
         }
+    };
+
+    // Set master, music or effect volume (0-100)
+    app.post('/volume/:guildId', route('volume', req => {
+        const guildId = param(req, 'guildId');
+        applyVolume(guildId, req.body ?? {});
         return guildState(guildId);
     }));
 
@@ -333,6 +338,24 @@ export function createApiServer(manager: ConnectionManager, directory: GuildDire
                 socket.emit('event', { type: 'state-update', guildId, data: guildState(guildId) } as WSEvent);
             } catch {
                 socket.emit('subscribe-error', { guildId, error: 'Maestro is not in that server' });
+            }
+        });
+
+        // Live volume while dragging a slider: skips the web server round trip.
+        // Same rules as subscribe; the result reaches everyone through the usual state-update.
+        socket.on('set-volume', (payload: unknown, ack?: unknown) => {
+            const reply = typeof ack === 'function' ? ack as (result: { ok: boolean, error?: string }) => void : undefined;
+            const body = (payload && typeof payload === 'object' ? payload : {}) as { guildId?: unknown, target?: unknown, name?: unknown, volume?: unknown };
+            const allowed: string[] | undefined = socket.data.allowedGuilds;
+            if (typeof body.guildId !== 'string' || (allowed && !allowed.includes(body.guildId))) {
+                reply?.({ ok: false, error: 'Not allowed' });
+                return;
+            }
+            try {
+                applyVolume(body.guildId, body);
+                reply?.({ ok: true });
+            } catch (error) {
+                reply?.({ ok: false, error: error instanceof Error ? error.message : 'Volume change failed' });
             }
         });
 
