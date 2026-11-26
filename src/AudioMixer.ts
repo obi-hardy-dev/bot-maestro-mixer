@@ -57,17 +57,28 @@ export interface GainRamp {
 export const volumeToGain = (volume: number): number =>
     Math.max(0, Math.min(100, volume)) / 100;
 
-/** Moves `current` toward `target` by at most the step allowed for `elapsedMs`. */
-export const stepGain = (current: number, target: number, elapsedMs: number): number => {
-    const maxStep = elapsedMs / GAIN_RAMP_MS;
+// How long music (and effects marked to fade) take to fade in or out
+export const FADE_MS = 1000;
+
+/** Moves `current` toward `target` by at most the step allowed for `elapsedMs` (a full 0-1 swing takes `rampMs`). */
+export const stepGain = (current: number, target: number, elapsedMs: number, rampMs = GAIN_RAMP_MS): number => {
+    const maxStep = elapsedMs / rampMs;
     if (Math.abs(target - current) <= maxStep + 1e-9)
         return target;
     return current + Math.sign(target - current) * maxStep;
 };
 
+/** What happens once a fade out finishes. */
+type FadeEnd = 'pause' | 'remove';
+
 class AudioBuffer {
     public targetGain = 1;
     public currentGain = 1;
+    // Fade level, multiplied with the volume gain; ramps over fadeMs rather than GAIN_RAMP_MS
+    public fadeGain = 1;
+    public fadeTarget = 1;
+    public fadeMs = FADE_MS;
+    public fadeEnd: FadeEnd | undefined;
     private buffer: Buffer;
     private maxSize: number;
     private isFull: boolean;
@@ -251,20 +262,27 @@ export class AudioMixingTransform extends Transform {
         const chunkMs = (bs / (this.channels * this.bytesPerSample)) / this.sampleRate * 1000;
         const pipes: Buffer[] = [];
         const gains: GainRamp[] = [];
+        const fadesDone: [string, FadeEnd][] = [];
         for (const [key, buffer] of this.buffers) {
             const buf = buffer.getChunk(bs);
             if (!buf)
                 continue;
+            const from = buffer.currentGain * buffer.fadeGain;
+            buffer.currentGain = stepGain(buffer.currentGain, buffer.targetGain, chunkMs);
+            // A fade in waits for audio so it's heard; a fade out moves on regardless so it can't get stuck
+            if (buf.length > 0 || buffer.fadeTarget < buffer.fadeGain)
+                buffer.fadeGain = stepGain(buffer.fadeGain, buffer.fadeTarget, chunkMs, buffer.fadeMs);
             if (buf.length > 0) {
-                const from = buffer.currentGain;
-                buffer.currentGain = stepGain(from, buffer.targetGain, chunkMs);
                 pipes.push(buf);
-                gains.push({ from, to: buffer.currentGain });
+                gains.push({ from, to: buffer.currentGain * buffer.fadeGain });
             }
             if (buffer.done)
                 this.removeStream(key, true);
-
+            else if (buffer.fadeEnd && buffer.fadeGain === buffer.fadeTarget)
+                fadesDone.push([key, buffer.fadeEnd]);
         }
+        for (const [key, end] of fadesDone)
+            this.finishFade(key, end);
 
         const masterFrom = this.masterCurrentGain;
         this.masterCurrentGain = stepGain(masterFrom, this.masterTargetGain, chunkMs);
@@ -289,17 +307,21 @@ export class AudioMixingTransform extends Transform {
         }
     }
 
-    addStream(stream: Readable, identifier: string) {
+    addStream(stream: Readable, identifier: string, fadeInMs = 0) {
         const buffer = new AudioBuffer(stream, MB * 10, identifier);
         // A new stream starts at its target volume rather than ramping up from 100%
         const gain = this.pendingGains.get(identifier) ?? 1;
         buffer.targetGain = buffer.currentGain = gain;
+        if (fadeInMs > 0) {
+            buffer.fadeGain = 0;
+            buffer.fadeMs = fadeInMs;
+        }
         this.buffers.set(identifier, buffer);
 
+        // Only feed this buffer; a replacement stream with the same id gets its own
         stream.on('data', chunk => {
-            if (this.buffers.has(identifier))
-                this.buffers.get(identifier)?.append(chunk);
-
+            if (this.buffers.get(identifier) === buffer)
+                buffer.append(chunk);
         });
         stream.on('end', () => {
             logger.debug(`Stream ended: ${identifier}`);
@@ -331,17 +353,53 @@ export class AudioMixingTransform extends Transform {
         this.masterTargetGain = this.masterCurrentGain = gain;
     }
 
-    pauseStream(name: string) {
-        const buffer = this.buffers.get(name);
-        if (!buffer)
-            throw new Error('Unable to find stream.');
-        buffer.setPause(true);
+    hasStream(name: string): boolean {
+        return this.buffers.has(name);
     }
 
-    playStream(name: string) {
+    /** Fades a stream out over `fadeMs`, then pauses or removes it. Paused streams act at once. */
+    fadeOut(name: string, fadeMs: number, end: FadeEnd) {
         const buffer = this.buffers.get(name);
         if (!buffer)
             throw new Error('Unable to find stream.');
+        if (fadeMs <= 0 || buffer.getPaused()) {
+            this.finishFade(name, end);
+            return;
+        }
+        buffer.fadeTarget = 0;
+        buffer.fadeMs = fadeMs;
+        buffer.fadeEnd = end;
+    }
+
+    private finishFade(name: string, end: FadeEnd) {
+        const buffer = this.buffers.get(name);
+        if (!buffer)
+            return;
+        buffer.fadeEnd = undefined;
+        if (end === 'remove')
+            this.removeStream(name);
+        else
+            buffer.setPause(true);
+    }
+
+    pauseStream(name: string, fadeMs = 0) {
+        this.fadeOut(name, fadeMs, 'pause');
+    }
+
+    /** Resumes a stream; with `fadeMs` it fades back in, also cancelling a fade out in progress. */
+    playStream(name: string, fadeMs = 0) {
+        const buffer = this.buffers.get(name);
+        if (!buffer)
+            throw new Error('Unable to find stream.');
+        buffer.fadeEnd = undefined;
+        if (fadeMs > 0) {
+            if (buffer.getPaused())
+                buffer.fadeGain = 0;
+            buffer.fadeMs = fadeMs;
+        } else {
+            buffer.fadeGain = 1;
+        }
+        buffer.fadeTarget = 1;
         buffer.setPause(false);
     }
 
@@ -421,6 +479,7 @@ interface StreamInfo {
     url: string;
     loop: boolean;
     volume: number;
+    fadeInMs: number;
 }
 
 class DynamicAudioMixer extends EventEmitter {
@@ -443,6 +502,7 @@ class DynamicAudioMixer extends EventEmitter {
                 this.mixer.clearStreamGain(id);
                 this.emit('song-done', stream?.loop);
             } else if (ended && stream?.loop) {
+                // Each repeat of a loop starts straight away; only the first play fades in
                 this.addStream(stream.url, id, stream.loop, stream.volume);
             } else {
                 this.mixer.clearStreamGain(id);
@@ -489,16 +549,25 @@ class DynamicAudioMixer extends EventEmitter {
         return this;
     }
 
-    stopById(id: string) {
+    /** Stops a stream, fading it out first when `fadeMs` is given. */
+    stopById(id: string, fadeMs = 0) {
+        const info = this.streams.get(id);
+        if (fadeMs > 0 && info && this.mixer.hasStream(id)) {
+            // Stop it looping now; the fade's end removes it (and its ffmpeg) through streamdelete
+            info.loop = false;
+            this.mixer.fadeOut(id, fadeMs, 'remove');
+            return;
+        }
         this.removeStream(id);
     }
-    pauseById(id: string): boolean {
-        this.mixer.pauseStream(id);
+
+    pauseById(id: string, fadeMs = 0): boolean {
+        this.mixer.pauseStream(id, fadeMs);
         return false;
     }
 
-    playById(id: string): boolean {
-        this.mixer.playStream(id);
+    playById(id: string, fadeMs = 0): boolean {
+        this.mixer.playStream(id, fadeMs);
         return true;
     }
 
@@ -528,7 +597,7 @@ class DynamicAudioMixer extends EventEmitter {
             this.mixer.setMasterGain(volumeToGain(volume));
     }
 
-    addStream(url: string, id: string, loop: boolean = false, volume: number = 100) {
+    addStream(url: string, id: string, loop: boolean = false, volume: number = 100, fadeInMs = 0) {
         if (!this.mixer.canAddStreams())
             throw new Error('Maximum number of streams reached');
 
@@ -538,11 +607,21 @@ class DynamicAudioMixer extends EventEmitter {
 
         logger.info(`DynamicAudioMixer.addStream called - id: ${id}, url: ${url}, loop: ${loop}, volume: ${volume}`);
 
+        // Replacing a stream with the same id (e.g. replaying a track, even mid fade-out): drop the old one first
+        this.mixer.removeStream(id);
+
         // Store stream info early so retry logic works
-        this.streams.set(id, { url, loop, volume });
+        const info: StreamInfo = { url, loop, volume, fadeInMs };
+        this.streams.set(id, info);
         this.mixer.setStreamGain(id, volumeToGain(volume));
 
         const setupStream = (stream: Readable, isPcm: boolean) => {
+            // Stopped or replaced while it was loading (e.g. skipped quickly): don't start it
+            if (this.streams.get(id) !== info) {
+                logger.debug(`Discarding stream for ${id}; it was stopped while loading`);
+                stream.destroy();
+                return;
+            }
             logger.info(`Setting up stream for ${id}, stream readable: ${stream.readable}, isPcm: ${isPcm}`);
 
             if (isPcm) {
@@ -557,7 +636,7 @@ class DynamicAudioMixer extends EventEmitter {
                     logger.debug(`Stream closed: ${id}`);
                 });
 
-                this.mixer.addStream(stream, id);
+                this.mixer.addStream(stream, id, info.fadeInMs);
             } else {
                 // Non-PCM stream - need ffmpeg to convert
                 const ffmpeg = spawn(FFMPEG_PATH, [
@@ -617,7 +696,7 @@ class DynamicAudioMixer extends EventEmitter {
                     logger.error(`FFmpeg stdout error for ${id}: ${error.message}`);
                 });
 
-                this.mixer.addStream(ffmpeg.stdout, id);
+                this.mixer.addStream(ffmpeg.stdout, id, info.fadeInMs);
             }
         };
 
@@ -627,7 +706,8 @@ class DynamicAudioMixer extends EventEmitter {
             .then(result => setupStream(result.stream, result.isPcm))
             .catch((error) => {
                 logger.error(`Failed to get audio stream for ${id}: ${error.message}`);
-                this.streams.delete(id);
+                if (this.streams.get(id) === info)
+                    this.streams.delete(id);
             });
     }
 
@@ -640,7 +720,11 @@ class DynamicAudioMixer extends EventEmitter {
         }
         logger.debug(`Removing stream: ${id}`);
         this.killFfmpeg(id);
-        this.mixer.removeStream(id);
+        if (this.mixer.hasStream(id))
+            this.mixer.removeStream(id);
+        else
+            // Still loading: forget it so setupStream discards it when it arrives
+            this.streams.delete(id);
     }
 
 

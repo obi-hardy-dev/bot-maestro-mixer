@@ -17,6 +17,8 @@ export interface SceneEffect {
     url: string;
     loop: boolean;
     volume: number;
+    /** Missing in scenes saved before fades existed */
+    fade?: boolean;
 }
 
 export interface Scene {

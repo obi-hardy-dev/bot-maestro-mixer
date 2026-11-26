@@ -1,3 +1,4 @@
+import { FADE_MS } from '../src/AudioMixer';
 import MusicPlayer from '../src/MusicPlayer';
 import { Track } from '../src/Track';
 
@@ -109,15 +110,17 @@ describe('MusicPlayer', () => {
             expect(musicPlayer.currentTrack).toBe(0);
         });
 
-        it('should remove previous track stream before playing next', () => {
+        it('should fade out the previous track and fade in the next', () => {
             const track1 = createTrack('url1', 'Track 1');
             musicPlayer.add(track1);
             musicPlayer.add(createTrack('url2', 'Track 2'));
-            musicPlayer.currentTrack = 0;
+            musicPlayer.play(0);
 
             musicPlayer.next();
 
-            expect(mockPlayer.removeStream).toHaveBeenCalledWith(`track${  track1.url}`);
+            expect(mockPlayer.addStream).toHaveBeenLastCalledWith('url2', 'trackurl2', false, 100, FADE_MS);
+
+            expect(mockPlayer.stopById).toHaveBeenCalledWith(`track${track1.url}`, FADE_MS);
         });
     });
 
@@ -193,7 +196,7 @@ describe('MusicPlayer', () => {
 
             expect(musicPlayer.currentTrack).toBe(0);
             expect(musicPlayer.isPlaying).toBe(true);
-            expect(mockPlayer.addStream).toHaveBeenCalledWith(track.url, `track${track.url}`, false, 100);
+            expect(mockPlayer.addStream).toHaveBeenCalledWith(track.url, `track${track.url}`, false, 100, FADE_MS);
         });
 
         it('should remove previous stream when switching tracks', () => {
@@ -204,7 +207,7 @@ describe('MusicPlayer', () => {
 
             musicPlayer.play(1);
 
-            expect(mockPlayer.removeStream).toHaveBeenCalledWith('trackurl1');
+            expect(mockPlayer.stopById).toHaveBeenCalledWith('trackurl1', FADE_MS);
         });
     });
 
@@ -214,7 +217,7 @@ describe('MusicPlayer', () => {
 
             expect(musicPlayer.playingId).toBe('urltrack');
             expect(musicPlayer.isPlaying).toBe(true);
-            expect(mockPlayer.addStream).toHaveBeenCalledWith('https://example.com/audio.mp3', 'urltrack', false, 100);
+            expect(mockPlayer.addStream).toHaveBeenCalledWith('https://example.com/audio.mp3', 'urltrack', false, 100, FADE_MS);
         });
 
         it('should throw error when no player is available', () => {
@@ -238,7 +241,7 @@ describe('MusicPlayer', () => {
 
             musicPlayer.stop();
 
-            expect(mockPlayer.stopById).toHaveBeenCalledWith('trackurl1');
+            expect(mockPlayer.stopById).toHaveBeenCalledWith('trackurl1', FADE_MS);
             expect(musicPlayer.playingId).toBeUndefined();
         });
 
@@ -304,7 +307,7 @@ describe('MusicPlayer', () => {
 
             musicPlayer.clear();
 
-            expect(mockPlayer.stopById).toHaveBeenCalledWith('trackurl1');
+            expect(mockPlayer.stopById).toHaveBeenCalledWith('trackurl1', FADE_MS);
         });
     });
 

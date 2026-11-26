@@ -225,7 +225,7 @@ class ConnectionManager extends EventEmitter {
                 wasPlaying: musicPlayer.isPlaying && (musicPlayer.playingId?.startsWith('track') ?? false),
             },
             // Effects are always triggered by the user, so their play state isn't saved
-            effects: effectPlayer.effects.map(({ name, url, loop, volume }) => ({ name, url, loop, volume })),
+            effects: effectPlayer.effects.map(({ name, url, loop, volume, fade }) => ({ name, url, loop, volume, fade })),
         };
     }
 
@@ -249,7 +249,7 @@ class ConnectionManager extends EventEmitter {
             volume: scene.music.volume,
         });
         effectPlayer.setState({
-            effects: scene.effects.map(({ name, url, loop, volume }) => ({ name, url, loop, volume, isPlaying: false })),
+            effects: scene.effects.map(({ name, url, loop, volume, fade }) => ({ name, url, loop, volume, fade: fade ?? false, isPlaying: false })),
         });
         this.setMasterVolume(guildId, scene.masterVolume);
 

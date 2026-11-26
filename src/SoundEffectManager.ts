@@ -1,4 +1,4 @@
-import DynamicAudioMixer from './AudioMixer';
+import DynamicAudioMixer, { FADE_MS } from './AudioMixer';
 import logger from './utils/logger';
 import { EffectManagerState } from './types/api';
 import EventEmitter from 'events';
@@ -10,7 +10,11 @@ type SoundEffect = {
     loop: boolean,
     isPlaying: boolean,
     volume: number,
+    /** Fade in when started and out when stopped; off by default so one-shots stay punchy */
+    fade: boolean,
 };
+
+const fadeMs = (effect: SoundEffect): number => effect.fade ? FADE_MS : 0;
 
 class SoundEffectManager extends EventEmitter {
     guildId: string;
@@ -34,6 +38,7 @@ class SoundEffectManager extends EventEmitter {
                 loop: e.loop,
                 isPlaying: e.isPlaying,
                 volume: e.volume,
+                fade: e.fade,
             })),
         };
     }
@@ -49,14 +54,15 @@ class SoundEffectManager extends EventEmitter {
                 loop: e.loop,
                 isPlaying: false, // Don't auto-play on load
                 volume: e.volume ?? DEFAULT_VOLUME,
+                fade: e.fade ?? false,
             }));
 
         this.emit('state-change', this.getState());
     }
 
 
-    add(url: string, name: string, loop: boolean = false, volume: number = DEFAULT_VOLUME) {
-        const soundEffect: SoundEffect = { url, name, loop, isPlaying: false, volume: assertVolume(volume) };
+    add(url: string, name: string, loop: boolean = false, volume: number = DEFAULT_VOLUME, fade: boolean = false) {
+        const soundEffect: SoundEffect = { url, name, loop, isPlaying: false, volume: assertVolume(volume), fade };
         this.effects.push(soundEffect);
         this.emit('effects-update', this.getState());
     }
@@ -120,7 +126,7 @@ class SoundEffectManager extends EventEmitter {
             throw new Error('Effect Manager | Effect not found');
         logger.info(`SoundEffectManager.play - name: ${name}, url: ${effect.url}, loop: ${effect.loop}`);
         effect.isPlaying = true;
-        this.player.addStream(effect.url, `effect${effect.name}`, effect.loop, effect.volume);
+        this.player.addStream(effect.url, `effect${effect.name}`, effect.loop, effect.volume, fadeMs(effect));
         this.emit('effect-started', { name: effect.name, url: effect.url });
     }
 
@@ -134,6 +140,16 @@ class SoundEffectManager extends EventEmitter {
         return se.loop;
     }
 
+    /** Toggles whether an effect fades in and out; returns the new setting. */
+    toggleFade(name: string): boolean {
+        const effect = this.effects.find(e => e.name === name);
+        if (!effect)
+            throw new Error('Effect Manager | Effect not found');
+        effect.fade = !effect.fade;
+        this.emit('effects-update', this.getState());
+        return effect.fade;
+    }
+
     stop(name: string) {
         if (!this.player)
             throw new Error('Effect Manager | No player available');
@@ -144,7 +160,7 @@ class SoundEffectManager extends EventEmitter {
         }
         if (se.isPlaying) {
             logger.debug(`Stopping effect: ${name}`);
-            this.player.stopById(`effect${  name}`);
+            this.player.stopById(`effect${name}`, fadeMs(se));
             se.isPlaying = false;
             this.emit('effect-stopped', { name: se.name });
         }
@@ -155,7 +171,7 @@ class SoundEffectManager extends EventEmitter {
         for (const effect of this.effects) {
             if (!effect.isPlaying)
                 continue;
-            this.player?.stopById(`effect${effect.name}`);
+            this.player?.stopById(`effect${effect.name}`, fadeMs(effect));
             effect.isPlaying = false;
             this.emit('effect-stopped', { name: effect.name });
         }
@@ -179,10 +195,9 @@ class SoundEffectManager extends EventEmitter {
             throw new Error('Effect Manager | Effect not found');
 
         if (se.isPlaying)
-            se.isPlaying = this.player.pauseById(`effect${  name}`);
-
+            se.isPlaying = this.player.pauseById(`effect${name}`, fadeMs(se));
         else
-            se.isPlaying = this.player.playById(`effect${  name}`);
+            se.isPlaying = this.player.playById(`effect${name}`, fadeMs(se));
 
         this.emit('playback-status', { name: se.name, isPlaying: se.isPlaying });
         return se.isPlaying;

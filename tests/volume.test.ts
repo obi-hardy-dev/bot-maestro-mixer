@@ -1,3 +1,4 @@
+import { FADE_MS } from '../src/AudioMixer';
 import { PassThrough } from 'stream';
 import { AudioMixingTransform, stepGain, volumeToGain } from '../src/AudioMixer';
 import MusicPlayer from '../src/MusicPlayer';
@@ -129,7 +130,7 @@ describe('DynamicAudioMixer volume', () => {
         const spy = jest.spyOn(inner, 'setStreamGain');
         global.fetch = jest.fn().mockRejectedValue(new Error('offline')) as unknown as typeof fetch;
 
-        dyn.addStream('https://example.com/rain.mp3', 'effectrain', true, 30);
+        dyn.addStream('https://example.com/rain.mp3', 'effectrain', true, 30, 0);
         expect(spy).toHaveBeenCalledWith('effectrain', 0.3);
 
         dyn.setVolume('effectrain', 60);
@@ -157,7 +158,7 @@ describe('MusicPlayer volume', () => {
         player.setVolume(40);
         player.addFromUrl('https://example.com/a.mp3', 'A');
         player.play(0);
-        expect(mockPlayer.addStream).toHaveBeenCalledWith('https://example.com/a.mp3', 'trackhttps://example.com/a.mp3', false, 40);
+        expect(mockPlayer.addStream).toHaveBeenCalledWith('https://example.com/a.mp3', 'trackhttps://example.com/a.mp3', false, 40, FADE_MS);
     });
 
     it('updates the playing track immediately', () => {
@@ -192,7 +193,7 @@ describe('SoundEffectManager volume', () => {
     it('plays an effect at its volume', () => {
         effects.add('https://example.com/rain.mp3', 'rain', true, 30);
         effects.play('rain');
-        expect(mockPlayer.addStream).toHaveBeenCalledWith('https://example.com/rain.mp3', 'effectrain', true, 30);
+        expect(mockPlayer.addStream).toHaveBeenCalledWith('https://example.com/rain.mp3', 'effectrain', true, 30, 0);
     });
 
     it('changes one effect\'s volume on the mixer', () => {

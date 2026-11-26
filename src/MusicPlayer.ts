@@ -1,4 +1,4 @@
-import DynamicAudioMixer from './AudioMixer';
+import DynamicAudioMixer, { FADE_MS } from './AudioMixer';
 import { Track } from './Track';
 import logger from './utils/logger';
 import { getVideoInfo } from './utils/youtube';
@@ -165,10 +165,9 @@ export class MusicPlayer extends EventEmitter {
         if (!this.playingId)
             throw new Error('Music Player | No track currently playing');
         if (this.isPlaying)
-            this.isPlaying = this.player.pauseById(this.playingId);
-
+            this.isPlaying = this.player.pauseById(this.playingId, FADE_MS);
         else
-            this.isPlaying = this.player.playById(this.playingId);
+            this.isPlaying = this.player.playById(this.playingId, FADE_MS);
 
         this.emit('playback-status', this.isPlaying);
         return this.isPlaying;
@@ -177,8 +176,9 @@ export class MusicPlayer extends EventEmitter {
     playFromUrl(url: string): void {
         if (!this.player)
             throw new Error('Music Player | No player available');
+        this.fadeOutCurrent('urltrack');
         this.playingId = 'urltrack';
-        this.player.addStream(url, 'urltrack', false, this.volume);
+        this.player.addStream(url, 'urltrack', false, this.volume, FADE_MS);
         this.isPlaying = true;
         this.emit('track-change', { index: -1, url });
         this.emit('playback-status', true);
@@ -203,27 +203,33 @@ export class MusicPlayer extends EventEmitter {
         const track = this.tracks[this.currentTrack];
         if (!track)
             throw new Error('Music Player | No track found');
-        if (this.playingId)
-            this.player.removeStream(this.playingId);
-        this.player.addStream(track.url, `track${track.url}`, false, this.volume);
-        this.playingId = `track${  track.url}`;
+        const id = `track${track.url}`;
+        this.fadeOutCurrent(id);
+        this.player.addStream(track.url, id, false, this.volume, FADE_MS);
+        this.playingId = id;
         this.isPlaying = true;
         this.emit('track-change', { index: this.currentTrack, track });
         this.emit('playback-status', true);
     }
 
+    /**
+     * Fades out whatever is playing before `nextId` starts. The same id (replaying a track)
+     * is replaced straight away by addStream instead, since two streams can't share an id.
+     */
+    private fadeOutCurrent(nextId: string): void {
+        if (this.playingId && this.playingId !== nextId)
+            this.player?.stopById(this.playingId, FADE_MS);
+    }
+
     stop() {
         if (this.playingId)
-            this.player?.stopById(this.playingId);
+            this.player?.stopById(this.playingId, FADE_MS);
         this.playingId = undefined;
         this.isPlaying = false;
         this.emit('playback-status', false);
     }
 
     next(): void {
-        const track = this.tracks[this.currentTrack];
-        if (track)
-            this.player?.removeStream(`track${  track.url}`);
         logger.debug(`Next track from: ${this.currentTrack}`);
         this.currentTrack++;
         if (this.currentTrack >= this.tracks.length)
@@ -233,17 +239,12 @@ export class MusicPlayer extends EventEmitter {
         if (this.tracks.length > 0) {
             this.play(this.currentTrack);
         } else {
-            this.isPlaying = false;
-            this.playingId = undefined;
-            this.emit('playback-status', false);
+            this.stop();
             logger.debug('No more tracks to play');
         }
     }
 
     prev(): void {
-        const track = this.tracks[this.currentTrack];
-        if (track)
-            this.player?.removeStream(`track${  track.url}`);
         this.currentTrack--;
         if (this.currentTrack < 0)
             this.currentTrack = 0;
@@ -253,8 +254,7 @@ export class MusicPlayer extends EventEmitter {
         if (this.tracks.length > 0) {
             this.play(this.currentTrack);
         } else {
-            this.isPlaying = false;
-            this.playingId = undefined;
+            this.stop();
             logger.debug('No tracks to play');
         }
     }

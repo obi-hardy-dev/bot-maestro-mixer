@@ -54,6 +54,26 @@ export const toggleloopeffect = {
     },
 };
 
+export const togglefadeeffect = {
+    data: new SlashCommandBuilder()
+        .setName('togglefadeeffect')
+        .setDescription('Toggle whether a sound effect fades in and out')
+        .addStringOption(option =>
+            option.setName('name')
+                .setDescription('The name of the sound effect')
+                .setRequired(true)),
+    async execute(interaction: CommandInteraction) {
+        try {
+            await interaction.deferReply();
+            const name = getOptionValue<string>(interaction, 'name');
+            const fade = getConnection(interaction).effectPlayer.toggleFade(name!);
+            await interaction.editReply(`${fade ? 'Fading' : 'Not fading'} sound effect: ${name}`);
+        } catch (error) {
+            await interaction.editReply(error instanceof Error ? error.message : 'Error occurred.');
+        }
+    },
+};
+
 export const playeffect = {
     data: new SlashCommandBuilder()
         .setName('playeffect')
@@ -123,7 +143,10 @@ export const addeffect = {
             option.setName('volume')
                 .setDescription('Volume from 0 to 100, default is 100')
                 .setMinValue(0)
-                .setMaxValue(100)),
+                .setMaxValue(100))
+        .addBooleanOption(option =>
+            option.setName('fade')
+                .setDescription('Fade in when started and out when stopped (good for ambience), default is false')),
     async execute(interaction: CommandInteraction) {
         try {
             await interaction.deferReply();
@@ -131,9 +154,10 @@ export const addeffect = {
             const seName = getOptionValue<string>(interaction,'name');
             const seLoop = getOptionValue<boolean>(interaction,'loop');
             const seVolume = getOptionValue<number>(interaction, 'volume');
+            const seFade = getOptionValue<boolean>(interaction, 'fade');
             console.log(`Add Effect ${  seUrl  } ${  seName  } ${  seLoop}` );
             const seManager = getConnection(interaction).effectPlayer;
-            seManager.add(seUrl!, seName!, seLoop, seVolume);
+            seManager.add(seUrl!, seName!, seLoop, seVolume, seFade ?? false);
             await interaction.editReply(`Adding song to track list from URL: ${seUrl}`);
         } catch (error) {
             let errorMsg = 'Error occurred.';

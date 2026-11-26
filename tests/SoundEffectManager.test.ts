@@ -81,6 +81,7 @@ describe('SoundEffectManager', () => {
                 'effecttest-effect',
                 false,
                 100,
+                0,
             );
         });
 
@@ -94,6 +95,7 @@ describe('SoundEffectManager', () => {
                 'effectlooping-effect',
                 true,
                 100,
+                0,
             );
         });
 
@@ -150,7 +152,7 @@ describe('SoundEffectManager', () => {
 
             seManager.stop('effect');
 
-            expect(mockPlayer.stopById).toHaveBeenCalledWith('effecteffect');
+            expect(mockPlayer.stopById).toHaveBeenCalledWith('effecteffect', 0);
             expect(seManager.effects[0].isPlaying).toBe(false);
         });
 
@@ -183,7 +185,7 @@ describe('SoundEffectManager', () => {
             const result = seManager.togglePause('effect');
 
             expect(result).toBe(false);
-            expect(mockPlayer.pauseById).toHaveBeenCalledWith('effecteffect');
+            expect(mockPlayer.pauseById).toHaveBeenCalledWith('effecteffect', 0);
         });
 
         it('should resume a paused effect', () => {
@@ -193,7 +195,7 @@ describe('SoundEffectManager', () => {
             const result = seManager.togglePause('effect');
 
             expect(result).toBe(true);
-            expect(mockPlayer.playById).toHaveBeenCalledWith('effecteffect');
+            expect(mockPlayer.playById).toHaveBeenCalledWith('effecteffect', 0);
         });
 
         it('should throw error when no player is available', () => {
@@ -287,7 +289,7 @@ describe('SoundEffectManager', () => {
 
             seManager.clear();
 
-            expect(mockPlayer.stopById).toHaveBeenCalledWith('effecteffect1');
+            expect(mockPlayer.stopById).toHaveBeenCalledWith('effecteffect1', 0);
             expect(mockPlayer.stopById).not.toHaveBeenCalledWith('effecteffect2');
         });
     });

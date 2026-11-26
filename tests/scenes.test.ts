@@ -1,3 +1,4 @@
+import { FADE_MS } from '../src/AudioMixer';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -199,8 +200,8 @@ describe('ConnectionManager scenes', () => {
         expect(scene.music).toMatchObject({ currentTrack: 0, volume: 40, wasPlaying: true });
         expect(scene.music.tracks).toEqual([{ url: 'https://example.com/a.mp3', name: 'A', trackName: 'A' }]);
         expect(scene.effects).toEqual([
-            { name: 'rain', url: 'https://example.com/rain.mp3', loop: true, volume: 30 },
-            { name: 'door', url: 'https://example.com/door.mp3', loop: false, volume: 100 },
+            { name: 'rain', url: 'https://example.com/rain.mp3', loop: true, volume: 30, fade: false },
+            { name: 'door', url: 'https://example.com/door.mp3', loop: false, volume: 100, fade: false },
         ]);
     });
 
@@ -217,13 +218,13 @@ describe('ConnectionManager scenes', () => {
         const playing = manager.applyScene(GUILD, makeScene('Tavern'));
 
         expect(playing).toBe(true);
-        expect(mixer.stopById).toHaveBeenCalledWith('effectold');
+        expect(mixer.stopById).toHaveBeenCalledWith('effectold', 0);
         expect(connection.effectPlayer.effects.map(e => e.name)).toEqual(['rain', 'door']);
         expect(connection.masterVolume).toBe(80);
         expect(mixer.setMasterVolume).toHaveBeenCalledWith(80);
         expect(connection.musicPlayer.volume).toBe(50);
         // Music resumes; effects (even looping ones) wait for the user to trigger them
-        expect(mixer.addStream).toHaveBeenCalledWith('https://example.com/a.mp3', 'trackhttps://example.com/a.mp3', false, 50);
+        expect(mixer.addStream).toHaveBeenCalledWith('https://example.com/a.mp3', 'trackhttps://example.com/a.mp3', false, 50, FADE_MS);
         expect(mixer.addStream).toHaveBeenCalledTimes(1);
         expect(connection.effectPlayer.effects.every(e => !e.isPlaying)).toBe(true);
     });

@@ -143,7 +143,7 @@ describe('handleSoundboardButton', () => {
         await run('sb:fx:door');
         const interaction = await run('sb:fx:door');
         expect(connection.effectPlayer.effects[1].isPlaying).toBe(true);
-        expect(connection.mixer!.stopById).toHaveBeenCalledWith('effectdoor');
+        expect(connection.mixer!.stopById).toHaveBeenCalledWith('effectdoor', 0);
         expect(connection.mixer!.addStream).toHaveBeenCalledTimes(2);
         // The board is updated in place with the new state
         const [effects] = buttons(interaction.update.mock.calls[0][0]);
