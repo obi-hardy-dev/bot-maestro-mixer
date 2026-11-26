@@ -184,7 +184,8 @@ export class MusicPlayer extends EventEmitter {
         this.emit('playback-status', true);
     }
 
-    play(trackNum?: number): void {
+    /** `fadeIn` is off only when a looping track restarts, so the repeat is seamless. */
+    play(trackNum?: number, fadeIn = true): void {
         if (!this.player)
             throw new Error('Music Player | No player available');
         if (trackNum !== undefined && (trackNum < 0 || trackNum > this.length))
@@ -205,7 +206,7 @@ export class MusicPlayer extends EventEmitter {
             throw new Error('Music Player | No track found');
         const id = `track${track.url}`;
         this.fadeOutCurrent(id);
-        this.player.addStream(track.url, id, false, this.volume, FADE_MS);
+        this.player.addStream(track.url, id, false, this.volume, fadeIn ? FADE_MS : 0);
         this.playingId = id;
         this.isPlaying = true;
         this.emit('track-change', { index: this.currentTrack, track });

@@ -110,6 +110,13 @@ describe('MusicPlayer', () => {
             expect(musicPlayer.currentTrack).toBe(0);
         });
 
+        it('restarts a looping track without a fade in when asked', () => {
+            musicPlayer.add(createTrack('url1', 'Track 1'));
+            musicPlayer.play(0);
+            musicPlayer.play(undefined, false);
+            expect(mockPlayer.addStream).toHaveBeenLastCalledWith('url1', 'trackurl1', false, 100, 0);
+        });
+
         it('should fade out the previous track and fade in the next', () => {
             const track1 = createTrack('url1', 'Track 1');
             musicPlayer.add(track1);

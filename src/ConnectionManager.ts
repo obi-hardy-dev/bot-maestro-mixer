@@ -116,7 +116,8 @@ class ConnectionManager extends EventEmitter {
             connection.effectPlayer.player = connection.mixer;
             connection.mixer.on('song-done', () => {
                 if (connection?.musicPlayer.loop)
-                    connection?.musicPlayer.play();
+                    // A looping track restarts straight away, without a fade in
+                    connection?.musicPlayer.play(undefined, false);
                 else
                     connection?.musicPlayer.next();
             });
