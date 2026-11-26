@@ -88,6 +88,7 @@ Maestro/
 - [x] Looping track restarts instantly, without a fade in (2026-11-25)
 - [x] Playlist import (`src/utils/playlist.ts`): Spotify playlists/albums/tracks and YouTube playlists via `/add`, `/playurl` and the API `add` action. Spotify tracks are stored by name (`Track.search`) and matched on YouTube when they come up; the next track is matched, downloaded and converted while the current one plays; tracks with no match are marked `unavailable` and skipped. Spotify's public pages expose only the first 100 tracks of a playlist (2026-11-25)
 - [x] PCM conversions write to `.part` then rename, and concurrent conversions of one video are shared, so a prefetch can't hand playback a half-written file (2026-11-25)
+- [x] Uploaded sound files (`src/SoundLibrary.ts`): anything ffmpeg can read (audio, or video with sound) is converted once to 48 kHz Opus in `.sounds/<uuid>.ogg` (~1 MB/min, ~20 ms to start); effect url `upload:<uuid>`. API `POST /effects/:guildId/upload?name=&loop=&volume=&fadeIn=&fadeOut=` (raw body), `/addeffect name: file:` in Discord. Limit `MAX_UPLOAD_MB` (default 100). Files are kept when an effect is removed, since scenes may still use them (2026-11-25)
 - [x] Replaced deprecated `ephemeral` / `ready` (2026-11-17)
 - [x] Leaves an empty voice channel after a 2-minute grace period (`EMPTY_CHANNEL_TIMEOUT_MS`)
 - [x] ESLint (typescript-eslint + @stylistic) mirrors coding-styles; `npm run lint` / `lint:fix`. 9 `any` warnings left.
@@ -108,7 +109,7 @@ Maestro/
 
 ## Next Steps (Prioritized)
 1. ~~Volume and scenes~~, ~~live events~~, ~~soundboard buttons~~, ~~web security + dashboard~~, ~~real-time volume~~, ~~fades~~, ~~playlist import~~ (all done)
-2. Uploaded sound files for effects
+2. ~~Uploaded sound files for effects~~ (done)
 3. Share API types and web-token code between Maestro and maestro-web (currently copied)
 4. Later: start playback while a long track is still downloading (stream the download/convert instead of waiting for the whole file)
 5. Later: Spotify developer credentials to import playlists past the first 100 tracks

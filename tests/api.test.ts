@@ -11,6 +11,8 @@ import DynamicAudioMixer, { FADE_MS } from '../src/AudioMixer';
 import { createApiServer, GuildDirectory } from '../src/api/server';
 import { createWebToken, verifyWebToken } from '../src/api/web-token';
 import { WSEvent } from '../src/types/api';
+import SoundLibrary, { soundLibrary } from '../src/SoundLibrary';
+import { makeWav } from './helpers/wav';
 
 jest.mock('../src/utils/youtube', () => ({
     getVideoInfo: jest.fn().mockResolvedValue({ title: 'Test' }),
@@ -165,6 +167,28 @@ describe('control API', () => {
         expect(added.status).toBe(200);
         expect(added.body.data.music.tracks.map((t: { trackName: string }) => t.trackName)).toEqual(['a-ha - Take On Me', 'Queen - Under Pressure']);
         expect(added.body.data.music.tracks[0].search).toBe('a-ha - Take On Me');
+    });
+
+    it('uploads a sound file as a new effect', async () => {
+        const library = new SoundLibrary(path.join(dir, 'sounds'));
+        jest.spyOn(soundLibrary, 'save').mockImplementation((input, max) => library.save(input, max));
+        const upload = (name: string, body: Buffer) => fetch(`${base}/effects/${GUILD}/upload?name=${name}&loop=true&volume=40&fadeIn=true`, {
+            method: 'POST',
+            headers: { 'Authorization': `Bearer ${SECRET}`, 'Content-Type': 'application/octet-stream' },
+            body: new Uint8Array(body),
+        }).then(async res => ({ status: res.status, body: await res.json() }));
+
+        const added = await upload('door', makeWav());
+
+        expect(added.status).toBe(200);
+        const effect = added.body.data.effects.effects[0];
+        expect(effect).toMatchObject({ name: 'door', loop: true, volume: 40, fadeIn: true, fadeOut: false });
+        expect(library.resolve(effect.url)).toBeDefined();
+
+        expect((await upload('door', makeWav())).status).toBe(409);
+        const garbage = await upload('junk', Buffer.from('not audio'));
+        expect(garbage.status).toBe(400);
+        expect(garbage.body.error).toContain('read that file as audio');
     });
 
     it('refuses duplicate effect names and bad input', async () => {

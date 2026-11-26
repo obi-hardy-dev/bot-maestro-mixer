@@ -3,6 +3,8 @@ import { CommandInteraction,
 } from 'discord.js';
 import { getOptionValue, getConnection } from '../utils/Interaction';
 import { FadeDirection } from '../SoundEffectManager';
+import { MAX_UPLOAD_MB, soundLibrary } from '../SoundLibrary';
+import { Readable } from 'stream';
 
 export const playurleffect = {
     data: new SlashCommandBuilder()
@@ -138,15 +140,17 @@ export const togglepauseeffect = {
 export const addeffect = {
     data: new SlashCommandBuilder()
         .setName('addeffect')
-        .setDescription('Add a sound effect from a URL, will replace on same name')
-        .addStringOption(option =>
-            option.setName('url')
-                .setDescription('The URL of the sound effect to added')
-                .setRequired(true))
+        .setDescription('Add a sound effect from a URL or an uploaded file')
         .addStringOption(option =>
             option.setName('name')
                 .setDescription('The name of the sound effect to add')
                 .setRequired(true))
+        .addAttachmentOption(option =>
+            option.setName('file')
+                .setDescription(`An audio or video file (mp3, wav, ogg, flac, m4a, mp4...), up to ${MAX_UPLOAD_MB} MB`))
+        .addStringOption(option =>
+            option.setName('url')
+                .setDescription('Or: a YouTube or direct audio URL'))
         .addBooleanOption(option =>
             option.setName('loop')
                 .setDescription('Set the effect to loop, default is false'))
@@ -164,22 +168,41 @@ export const addeffect = {
     async execute(interaction: CommandInteraction) {
         try {
             await interaction.deferReply();
-            const seUrl = getOptionValue<string>(interaction,'url');
-            const seName = getOptionValue<string>(interaction,'name');
-            const seLoop = getOptionValue<boolean>(interaction,'loop');
-            const seVolume = getOptionValue<number>(interaction, 'volume');
-            const seFadeIn = getOptionValue<boolean>(interaction, 'fadein');
-            const seFadeOut = getOptionValue<boolean>(interaction, 'fadeout');
-            console.log(`Add Effect ${  seUrl  } ${  seName  } ${  seLoop}` );
+            const seName = getOptionValue<string>(interaction, 'name')!.trim();
+            const seUrl = getOptionValue<string>(interaction, 'url');
+            const file = interaction.isChatInputCommand() ? interaction.options.getAttachment('file') : null;
             const seManager = getConnection(interaction).effectPlayer;
-            seManager.add(seUrl!, seName!, seLoop, seVolume, seFadeIn ?? false, seFadeOut ?? false);
-            await interaction.editReply(`Adding song to track list from URL: ${seUrl}`);
-        } catch (error) {
-            let errorMsg = 'Error occurred.';
-            if (error instanceof Error)
-                errorMsg = error.message;
+            if (seManager.effects.some(e => e.name === seName)) {
+                await interaction.editReply(`An effect called "${seName}" already exists.`);
+                return;
+            }
+            if (!file && !seUrl) {
+                await interaction.editReply('Attach a file or give a URL.');
+                return;
+            }
 
-            await interaction.editReply(errorMsg);
+            let url = seUrl!;
+            if (file) {
+                if (file.size > MAX_UPLOAD_MB * 1024 * 1024) {
+                    await interaction.editReply(`That file is too large (the limit is ${MAX_UPLOAD_MB} MB).`);
+                    return;
+                }
+                const download = await fetch(file.url);
+                if (!download.ok || !download.body)
+                    throw new Error('Could not download the attachment from Discord.');
+                url = await soundLibrary.save(Readable.fromWeb(download.body as Parameters<typeof Readable.fromWeb>[0]));
+            }
+
+            seManager.add(
+                url, seName,
+                getOptionValue<boolean>(interaction, 'loop'),
+                getOptionValue<number>(interaction, 'volume'),
+                getOptionValue<boolean>(interaction, 'fadein') ?? false,
+                getOptionValue<boolean>(interaction, 'fadeout') ?? false,
+            );
+            await interaction.editReply(file ? `Added sound effect "${seName}" from ${file.name}.` : `Added sound effect "${seName}" from ${seUrl}.`);
+        } catch (error) {
+            await interaction.editReply(error instanceof Error ? error.message : 'Error occurred.');
         }
     },
 };

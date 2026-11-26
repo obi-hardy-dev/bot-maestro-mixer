@@ -5,6 +5,8 @@ import EventEmitter from 'events';
 import { getAudioStreamReliable, isYouTubeUrl } from './utils/youtube';
 import logger from './utils/logger';
 import { FFMPEG_PATH } from './utils/ffmpeg';
+import { isUploadUrl, soundLibrary } from './SoundLibrary';
+import { createReadStream } from 'fs';
 
 interface FetchResult {
     stream: Readable;
@@ -19,6 +21,14 @@ interface FetchResult {
 async function fetchAudioStream(url: string): Promise<FetchResult> {
     logger.info(`fetchAudioStream called with URL: ${url}`);
     logger.info(`Is YouTube URL: ${isYouTubeUrl(url)}`);
+
+    // An uploaded file: stored as Opus, decoded by ffmpeg like any other non-PCM source
+    if (isUploadUrl(url)) {
+        const file = soundLibrary.resolve(url);
+        if (!file)
+            throw new Error(`Uploaded sound file is missing: ${url}`);
+        return { stream: createReadStream(file), isPcm: false };
+    }
 
     if (isYouTubeUrl(url)) {
         // Use yt-dlp to download first, convert to PCM, then stream from file

@@ -8,6 +8,7 @@ import logger from '../utils/logger';
 import { ApiResponse, GuildState, ScenesState, WSEvent } from '../types/api';
 import { DEFAULT_VOLUME } from '../utils/volume';
 import { importFromUrl, importKind } from '../utils/playlist';
+import { MAX_UPLOAD_MB, soundLibrary, UploadError } from '../SoundLibrary';
 import { verifyWebToken } from './web-token';
 
 /** What the API needs to know about the bot's Discord servers. */
@@ -190,6 +191,32 @@ export function createApiServer(manager: ConnectionManager, directory: GuildDire
             default:
                 throw new ApiError(400, 'Unknown action');
         }
+        return guildState(guildId);
+    }));
+
+    // Upload a sound file as a new effect (registered before /effects/:action so it isn't swallowed). Body: the raw file; options in the query string.
+    app.post('/effects/:guildId/upload', route('upload', async req => {
+        const guildId = param(req, 'guildId');
+        const { effectPlayer } = guildConnection(guildId);
+        const query = req.query as Record<string, string | undefined>;
+        const effectName = requireString(query.name, 'name').trim();
+        if (effectPlayer.effects.some(e => e.name === effectName))
+            throw new ApiError(409, `An effect called "${effectName}" already exists`);
+        const volume = query.volume === undefined ? DEFAULT_VOLUME : Number(query.volume);
+        if (Number(req.headers['content-length']) > MAX_UPLOAD_MB * 1024 * 1024)
+            throw new ApiError(413, `That file is too large (the limit is ${MAX_UPLOAD_MB} MB)`);
+
+        let url: string;
+        try {
+            url = await soundLibrary.save(req);
+        } catch (error) {
+            throw error instanceof UploadError ? new ApiError(error.status, error.message) : error;
+        }
+        // Re-check: another add may have taken the name while the file uploaded
+        if (effectPlayer.effects.some(e => e.name === effectName))
+            throw new ApiError(409, `An effect called "${effectName}" already exists`);
+        const flag = (value: string | undefined) => value === 'true';
+        effectPlayer.add(url, effectName, flag(query.loop), volume, flag(query.fadeIn), flag(query.fadeOut));
         return guildState(guildId);
     }));
 
