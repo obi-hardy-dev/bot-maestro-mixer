@@ -7,6 +7,7 @@ import ConnectionManager, { Connection } from '../ConnectionManager';
 import logger from '../utils/logger';
 import { ApiResponse, GuildState, ScenesState, WSEvent } from '../types/api';
 import { DEFAULT_VOLUME } from '../utils/volume';
+import { importFromUrl, importKind } from '../utils/playlist';
 import { verifyWebToken } from './web-token';
 
 /** What the API needs to know about the bot's Discord servers. */
@@ -45,10 +46,10 @@ const createAuthMiddleware = (secret: string) =>
 
 type Handler = (req: Request) => unknown;
 
-/** Wraps a handler: its return value becomes `data`; a thrown error becomes `error`. */
-const route = (label: string, handler: Handler) => (req: Request, res: Response): void => {
+/** Wraps a (possibly async) handler: its result becomes `data`; a thrown error becomes `error`. */
+const route = (label: string, handler: Handler) => async (req: Request, res: Response): Promise<void> => {
     try {
-        res.json({ success: true, data: handler(req) } as ApiResponse<unknown>);
+        res.json({ success: true, data: await handler(req) } as ApiResponse<unknown>);
     } catch (error) {
         const status = error instanceof ApiError ? error.status : 400;
         const message = error instanceof Error ? error.message : 'Bad request';
@@ -144,7 +145,7 @@ export function createApiServer(manager: ConnectionManager, directory: GuildDire
         return guildState(guildId);
     }));
 
-    app.post('/music/:guildId/:action', route('music', req => {
+    app.post('/music/:guildId/:action', route('music', async req => {
         const guildId = param(req, 'guildId');
         const connection = guildConnection(guildId);
         const { musicPlayer } = connection;
@@ -169,9 +170,15 @@ export function createApiServer(manager: ConnectionManager, directory: GuildDire
             case 'stop':
                 musicPlayer.stop();
                 break;
-            case 'add':
-                musicPlayer.addFromUrl(requireString(url, 'url'), typeof name === 'string' && name ? name : undefined);
+            case 'add': {
+                const link = requireString(url, 'url').trim();
+                // Playlists, albums and Spotify tracks are added by name and matched on YouTube as they play
+                if (importKind(link))
+                    musicPlayer.addTracks((await importFromUrl(link)).tracks);
+                else
+                    musicPlayer.addFromUrl(link, typeof name === 'string' && name ? name : undefined);
                 break;
+            }
             case 'remove':
                 if (typeof trackNum !== 'number' || !musicPlayer.tracks[trackNum])
                     throw new ApiError(400, 'Valid trackNum required');

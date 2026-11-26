@@ -1,7 +1,7 @@
 import youtubedl from 'youtube-dl-exec';
 import { Readable } from 'stream';
 import { spawn } from 'child_process';
-import { createReadStream, existsSync, mkdirSync, unlinkSync, statSync, readdirSync } from 'fs';
+import { createReadStream, existsSync, mkdirSync, unlinkSync, statSync, readdirSync, renameSync } from 'fs';
 import path from 'path';
 import logger from './logger';
 import { FFMPEG_PATH } from './ffmpeg';
@@ -27,6 +27,8 @@ if (!existsSync(PCM_CACHE_DIR))
 
 // Track active downloads to avoid duplicates
 const activeDownloads = new Map<string, Promise<string>>();
+// Same for PCM conversions, so a prefetch and a play never convert one video twice
+const activeConversions = new Map<string, Promise<string>>();
 
 // Track downloaded files for cleanup
 const downloadedFiles = new Set<string>();
@@ -140,7 +142,21 @@ export async function downloadAudio(url: string): Promise<string> {
  * This eliminates the need for ffmpeg during playback.
  */
 async function convertToPcm(opusPath: string, videoId: string): Promise<string> {
+    const pending = activeConversions.get(videoId);
+    if (pending)
+        return pending;
+    const conversion = runConversion(opusPath, videoId).finally(() => activeConversions.delete(videoId));
+    activeConversions.set(videoId, conversion);
+    return conversion;
+}
+
+/**
+ * Converts to a temporary file and renames it when complete, so a half-written
+ * file is never mistaken for a finished one (which would cut the track short).
+ */
+async function runConversion(opusPath: string, videoId: string): Promise<string> {
     const pcmPath = path.join(PCM_CACHE_DIR, `${videoId}.pcm`);
+    const partPath = `${pcmPath}.part`;
 
     // Check if PCM file already exists and is valid
     try {
@@ -166,7 +182,7 @@ async function convertToPcm(opusPath: string, videoId: string): Promise<string> 
             '-ar', '48000',
             '-ac', '2',
             '-y', // Overwrite output file
-            pcmPath,
+            partPath,
         ]);
 
         ffmpeg.stderr.on('data', (data) => {
@@ -183,11 +199,14 @@ async function convertToPcm(opusPath: string, videoId: string): Promise<string> 
         });
 
         ffmpeg.on('close', (code) => {
-            if (code === 0 && existsSync(pcmPath)) {
+            if (code === 0 && existsSync(partPath)) {
+                renameSync(partPath, pcmPath);
                 const stats = statSync(pcmPath);
                 logger.info(`PCM conversion complete for ${videoId}: ${(stats.size / 1024 / 1024).toFixed(1)}MB`);
                 resolve(pcmPath);
             } else {
+                if (existsSync(partPath))
+                    unlinkSync(partPath);
                 reject(new Error(`FFmpeg conversion exited with code ${code}`));
             }
         });
@@ -213,6 +232,14 @@ export async function getAudioStreamReliable(url: string): Promise<Readable> {
     // Return stream from PCM file
     logger.info(`Streaming PCM file: ${pcmPath}`);
     return createReadStream(pcmPath);
+}
+
+/** Downloads and converts a track ahead of time, so it starts without a wait when played. */
+export async function prefetchAudio(url: string): Promise<void> {
+    const videoId = extractVideoId(url);
+    if (!videoId)
+        return;
+    await convertToPcm(await downloadAudio(url), videoId);
 }
 
 export function extractVideoId(url: string): string | null {

@@ -6,6 +6,10 @@ export type Track = {
     url: string ,
     trackName?: string,
     volume?: number,
+    /** Search terms for a track not yet matched on YouTube (e.g. imported from Spotify); url is its Spotify link until then */
+    search?: string,
+    /** The YouTube search found nothing; skipped when the playlist moves on */
+    unavailable?: boolean,
 };
 
 

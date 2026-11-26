@@ -7,6 +7,8 @@ export interface MusicPlayerState {
     isPlaying: boolean;
     loop: boolean;
     volume: number;
+    /** The current track is being looked up on YouTube before it starts */
+    finding?: boolean;
     currentTrackInfo?: {
         name: string;
         url: string;

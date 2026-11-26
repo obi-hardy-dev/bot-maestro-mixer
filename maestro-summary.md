@@ -85,6 +85,9 @@ Maestro/
 - [x] Mixer lead cut from 500 ms to 200 ms (`MIX_LEAD_MS`); pausing no longer adds another 500 ms; output keeps fractional frames so the lead doesn't drain (2026-11-25)
 - [x] Fades (`FADE_MS` = 1 s): music fades in on play/resume and out on pause/stop/skip; effects have separate `fadeIn` / `fadeOut` flags (off by default; saved in scenes; `/addeffect fadein: fadeout:`, `/togglefadeeffect direction:`, API actions `fade-in` / `fade-out`; `/playeffect` and `/stopeffect` take a one-off `fade` override); loop repeats never fade (2026-11-25)
 - [x] Streams stopped or replaced while still loading are discarded instead of starting late (2026-11-25)
+- [x] Looping track restarts instantly, without a fade in (2026-11-25)
+- [x] Playlist import (`src/utils/playlist.ts`): Spotify playlists/albums/tracks and YouTube playlists via `/add`, `/playurl` and the API `add` action. Spotify tracks are stored by name (`Track.search`) and matched on YouTube when they come up; the next track is matched, downloaded and converted while the current one plays; tracks with no match are marked `unavailable` and skipped. Spotify's public pages expose only the first 100 tracks of a playlist (2026-11-25)
+- [x] PCM conversions write to `.part` then rename, and concurrent conversions of one video are shared, so a prefetch can't hand playback a half-written file (2026-11-25)
 - [x] Replaced deprecated `ephemeral` / `ready` (2026-11-17)
 - [x] Leaves an empty voice channel after a 2-minute grace period (`EMPTY_CHANNEL_TIMEOUT_MS`)
 - [x] ESLint (typescript-eslint + @stylistic) mirrors coding-styles; `npm run lint` / `lint:fix`. 9 `any` warnings left.

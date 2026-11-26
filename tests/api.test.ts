@@ -18,6 +18,17 @@ jest.mock('../src/utils/youtube', () => ({
     isYouTubeUrl: jest.fn().mockReturnValue(false),
 }));
 
+jest.mock('../src/utils/playlist', () => ({
+    ...jest.requireActual('../src/utils/playlist'),
+    importFromUrl: jest.fn().mockResolvedValue({
+        title: 'Road Trip',
+        tracks: [
+            { url: 'https://open.spotify.com/track/A', name: 'a-ha - Take On Me', trackName: 'a-ha - Take On Me', search: 'a-ha - Take On Me' },
+            { url: 'https://open.spotify.com/track/B', name: 'Queen - Under Pressure', trackName: 'Queen - Under Pressure', search: 'Queen - Under Pressure' },
+        ],
+    }),
+}));
+
 const SECRET = 'test-secret';
 const GUILD = '111';
 const OTHER_GUILD = '222';
@@ -147,6 +158,13 @@ describe('control API', () => {
         const stopped = await call('POST', `/effects/${GUILD}/trigger`, { name: 'rain' });
         expect(mixer.stopById).toHaveBeenLastCalledWith('effectrain', FADE_MS);
         expect(stopped.body.data.effects.effects[0]).toMatchObject({ fadeIn: false, fadeOut: true, isPlaying: false });
+    });
+
+    it('adds a whole playlist through the same add action', async () => {
+        const added = await call('POST', `/music/${GUILD}/add`, { url: 'https://open.spotify.com/playlist/xyz' });
+        expect(added.status).toBe(200);
+        expect(added.body.data.music.tracks.map((t: { trackName: string }) => t.trackName)).toEqual(['a-ha - Take On Me', 'Queen - Under Pressure']);
+        expect(added.body.data.music.tracks[0].search).toBe('a-ha - Take On Me');
     });
 
     it('refuses duplicate effect names and bad input', async () => {

@@ -77,9 +77,10 @@ export async function getSpotifyTrackInfo(url: string): Promise<SpotifyTrackInfo
 }
 
 /**
- * Search YouTube for a track using yt-dlp
+ * Lists videos with yt-dlp without downloading anything: a `ytsearchN:query` search
+ * or a playlist URL. Resolves to an empty list on failure.
  */
-export async function searchYouTube(query: string, maxResults: number = 1): Promise<YouTubeSearchResult[]> {
+export async function listYouTubeEntries(target: string): Promise<YouTubeSearchResult[]> {
     return new Promise((resolve) => {
         const ytdlpPath = path.join(
             process.cwd(),
@@ -89,15 +90,12 @@ export async function searchYouTube(query: string, maxResults: number = 1): Prom
             process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp',
         );
 
-        // Use ytsearch to search YouTube
-        const searchQuery = `ytsearch${maxResults}:${query}`;
-
         const ytdlp = spawn(ytdlpPath, [
             '--dump-json',
             '--no-download',
             '--no-warnings',
             '--flat-playlist',
-            searchQuery,
+            target,
         ]);
 
         let stdout = '';
@@ -113,43 +111,42 @@ export async function searchYouTube(query: string, maxResults: number = 1): Prom
 
         ytdlp.on('close', (code) => {
             if (code !== 0) {
-                logger.error(`yt-dlp search failed: ${stderr}`);
-                resolve([]); // Return empty array on failure
+                logger.error(`yt-dlp listing failed: ${stderr}`);
+                resolve([]);
                 return;
             }
 
-            try {
-                const results: YouTubeSearchResult[] = [];
-
-                // Each line is a separate JSON object
-                const lines = stdout.trim().split('\n').filter(line => line.trim());
-
-                for (const line of lines)
-                    try {
-                        const data = JSON.parse(line);
-                        results.push({
-                            videoId: data.id,
-                            title: data.title,
-                            url: `https://www.youtube.com/watch?v=${data.id}`,
-                            duration: data.duration,
-                        });
-                    } catch {
-                        // Skip invalid JSON lines
-                    }
-
-
-                resolve(results);
-            } catch (error) {
-                logger.error(`Failed to parse yt-dlp search results: ${error}`);
-                resolve([]);
-            }
+            const results: YouTubeSearchResult[] = [];
+            // Each line is a separate JSON object
+            for (const line of stdout.split('\n').filter(l => l.trim()))
+                try {
+                    const data = JSON.parse(line);
+                    if (!data.id)
+                        continue;
+                    results.push({
+                        videoId: data.id,
+                        title: data.title,
+                        url: `https://www.youtube.com/watch?v=${data.id}`,
+                        duration: data.duration,
+                    });
+                } catch {
+                    // Skip invalid JSON lines
+                }
+            resolve(results);
         });
 
         ytdlp.on('error', (error) => {
-            logger.error(`yt-dlp search process error: ${error.message}`);
+            logger.error(`yt-dlp process error: ${error.message}`);
             resolve([]);
         });
     });
+}
+
+/**
+ * Search YouTube for a track using yt-dlp
+ */
+export async function searchYouTube(query: string, maxResults: number = 1): Promise<YouTubeSearchResult[]> {
+    return listYouTubeEntries(`ytsearch${maxResults}:${query}`);
 }
 
 /**
@@ -197,6 +194,7 @@ export async function spotifyToYouTubeMultiple(spotifyUrl: string, maxResults: n
 }
 
 export default {
+    listYouTubeEntries,
     isSpotifyUrl,
     extractSpotifyTrackId,
     getSpotifyTrackInfo,

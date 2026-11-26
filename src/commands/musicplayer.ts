@@ -12,6 +12,33 @@ import { connectionManagerInstance as connectionManager } from '../index';
 import { CreateTrack } from '../Track';
 import { getOptionValue, getConnection } from '../utils/Interaction';
 import { isSpotifyUrl, spotifyToYouTube } from '../utils/spotify';
+import { importFromUrl, importKind } from '../utils/playlist';
+
+/**
+ * Adds a Spotify playlist or album, or a YouTube playlist, by name; tracks are matched
+ * on YouTube as they come up. Optionally starts playing the first imported track.
+ */
+async function importPlaylist(interaction: CommandInteraction, url: string, play: boolean): Promise<void> {
+    await interaction.deferReply();
+    try {
+        const mplayer = getConnection(interaction).musicPlayer;
+        const { title, tracks } = await importFromUrl(url);
+        const first = mplayer.tracks.length;
+        mplayer.addTracks(tracks);
+        if (play)
+            mplayer.play(first);
+        const from = title ? ` from **${title}**` : '';
+        const spotify = tracks.some(t => t.search) ? ' Spotify tracks are found on YouTube as they come up.' : '';
+        await interaction.editReply(`Added ${tracks.length} track${tracks.length === 1 ? '' : 's'}${from}.${spotify}`);
+    } catch (error) {
+        await interaction.editReply(error instanceof Error ? error.message : 'Couldn\'t import that playlist.');
+    }
+}
+
+const isPlaylist = (url: string) => {
+    const kind = importKind(url);
+    return kind !== undefined && kind !== 'spotify-track';
+};
 
 
 function getVoiceBasedChannel(interaction: CommandInteraction) : VoiceBasedChannel {
@@ -114,10 +141,10 @@ async function handleSpotifyUrl(
 export const playurl = {
     data: new SlashCommandBuilder()
         .setName('playurl')
-        .setDescription('Play a song from a URL (YouTube or Spotify)')
+        .setDescription('Play a song or playlist from a URL (YouTube or Spotify)')
         .addStringOption(option =>
             option.setName('url')
-                .setDescription('The URL of the song to play (YouTube or Spotify)')
+                .setDescription('A song, Spotify playlist/album, or YouTube playlist URL')
                 .setRequired(true)),
     async execute(interaction: CommandInteraction) {
         console.log('play from url');
@@ -126,6 +153,11 @@ export const playurl = {
 
             if (!songUrl) {
                 await interaction.reply('Please provide a URL.');
+                return;
+            }
+
+            if (isPlaylist(songUrl)) {
+                await importPlaylist(interaction, songUrl, true);
                 return;
             }
 
@@ -244,10 +276,10 @@ export const stop = {
 export const add = {
     data: new SlashCommandBuilder()
         .setName('add')
-        .setDescription('Add a song from a URL (YouTube or Spotify)')
+        .setDescription('Add a song or playlist from a URL (YouTube or Spotify)')
         .addStringOption(option =>
             option.setName('url')
-                .setDescription('The URL of the song to add to queue (YouTube or Spotify)')
+                .setDescription('A song, Spotify playlist/album, or YouTube playlist URL')
                 .setRequired(true)),
     async execute(interaction: CommandInteraction) {
         try {
@@ -255,6 +287,11 @@ export const add = {
 
             if (!songUrl) {
                 await interaction.reply('Please provide a URL.');
+                return;
+            }
+
+            if (isPlaylist(songUrl)) {
+                await importPlaylist(interaction, songUrl, false);
                 return;
             }
 
