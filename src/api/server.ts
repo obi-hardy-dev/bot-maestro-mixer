@@ -190,7 +190,7 @@ export function createApiServer(manager: ConnectionManager, directory: GuildDire
         const guildId = param(req, 'guildId');
         const connection = guildConnection(guildId);
         const { effectPlayer } = connection;
-        const { name, url, loop, volume, fade } = req.body ?? {};
+        const { name, url, loop, volume, fadeIn, fadeOut } = req.body ?? {};
         switch (param(req, 'action')) {
             case 'trigger':
                 requireVoice(connection);
@@ -207,7 +207,7 @@ export function createApiServer(manager: ConnectionManager, directory: GuildDire
                 const effectName = requireString(name, 'name').trim();
                 if (effectPlayer.effects.some(e => e.name === effectName))
                     throw new ApiError(409, `An effect called "${effectName}" already exists`);
-                effectPlayer.add(requireString(url, 'url'), effectName, loop === true, typeof volume === 'number' ? volume : DEFAULT_VOLUME, fade === true);
+                effectPlayer.add(requireString(url, 'url'), effectName, loop === true, typeof volume === 'number' ? volume : DEFAULT_VOLUME, fadeIn === true, fadeOut === true);
                 break;
             }
             case 'remove': {
@@ -220,8 +220,11 @@ export function createApiServer(manager: ConnectionManager, directory: GuildDire
             case 'loop':
                 effectPlayer.toggleLoop(requireString(name, 'name'));
                 break;
-            case 'fade':
-                effectPlayer.toggleFade(requireString(name, 'name'));
+            case 'fade-in':
+                effectPlayer.toggleFade(requireString(name, 'name'), 'in');
+                break;
+            case 'fade-out':
+                effectPlayer.toggleFade(requireString(name, 'name'), 'out');
                 break;
             default:
                 throw new ApiError(400, 'Unknown action');

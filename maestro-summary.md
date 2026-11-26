@@ -83,7 +83,7 @@ Maestro/
 - [x] Socket.IO accepts the shared secret or a short-lived signed web token limited to the user's guilds (2026-11-24)
 - [x] Live volume over the socket (`set-volume` with an ack), same guild rules as `subscribe` (2026-11-25)
 - [x] Mixer lead cut from 500 ms to 200 ms (`MIX_LEAD_MS`); pausing no longer adds another 500 ms; output keeps fractional frames so the lead doesn't drain (2026-11-25)
-- [x] Fades (`FADE_MS` = 1 s): music fades in on play/resume and out on pause/stop/skip; effects fade only when their `fade` flag is on (`/addeffect fade:`, `/togglefadeeffect`, API action `fade`); loop repeats never fade (2026-11-25)
+- [x] Fades (`FADE_MS` = 1 s): music fades in on play/resume and out on pause/stop/skip; effects have separate `fadeIn` / `fadeOut` flags (off by default; saved in scenes; `/addeffect fadein: fadeout:`, `/togglefadeeffect direction:`, API actions `fade-in` / `fade-out`; `/playeffect` and `/stopeffect` take a one-off `fade` override); loop repeats never fade (2026-11-25)
 - [x] Streams stopped or replaced while still loading are discarded instead of starting late (2026-11-25)
 - [x] Replaced deprecated `ephemeral` / `ready` (2026-11-17)
 - [x] Leaves an empty voice channel after a 2-minute grace period (`EMPTY_CHANNEL_TIMEOUT_MS`)

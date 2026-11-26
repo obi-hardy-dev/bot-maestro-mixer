@@ -2,6 +2,7 @@ import { CommandInteraction,
     SlashCommandBuilder,
 } from 'discord.js';
 import { getOptionValue, getConnection } from '../utils/Interaction';
+import { FadeDirection } from '../SoundEffectManager';
 
 export const playurleffect = {
     data: new SlashCommandBuilder()
@@ -57,17 +58,23 @@ export const toggleloopeffect = {
 export const togglefadeeffect = {
     data: new SlashCommandBuilder()
         .setName('togglefadeeffect')
-        .setDescription('Toggle whether a sound effect fades in and out')
+        .setDescription('Toggle whether a sound effect fades in when started, or out when stopped')
         .addStringOption(option =>
             option.setName('name')
                 .setDescription('The name of the sound effect')
-                .setRequired(true)),
+                .setRequired(true))
+        .addStringOption(option =>
+            option.setName('direction')
+                .setDescription('Fade in or fade out')
+                .setRequired(true)
+                .addChoices({ name: 'in', value: 'in' }, { name: 'out', value: 'out' })),
     async execute(interaction: CommandInteraction) {
         try {
             await interaction.deferReply();
             const name = getOptionValue<string>(interaction, 'name');
-            const fade = getConnection(interaction).effectPlayer.toggleFade(name!);
-            await interaction.editReply(`${fade ? 'Fading' : 'Not fading'} sound effect: ${name}`);
+            const direction = getOptionValue<FadeDirection>(interaction, 'direction') ?? 'in';
+            const fade = getConnection(interaction).effectPlayer.toggleFade(name!, direction);
+            await interaction.editReply(`Fade ${direction} ${fade ? 'on' : 'off'} for sound effect: ${name}`);
         } catch (error) {
             await interaction.editReply(error instanceof Error ? error.message : 'Error occurred.');
         }
@@ -80,14 +87,18 @@ export const playeffect = {
         .setDescription('Play from effect list')
         .addStringOption(option =>
             option.setName('name')
-                .setDescription('The number of the song in the current track list you want to play')
-                .setRequired(true)),
+                .setDescription('The name of the sound effect to play')
+                .setRequired(true))
+        .addBooleanOption(option =>
+            option.setName('fade')
+                .setDescription('Fade in this time (default: the effect\'s fade-in setting)')),
     async execute(interaction: CommandInteraction) {
         try {
             await interaction.deferReply();
             const name = getOptionValue<string>(interaction,'name');
+            const fade = getOptionValue<boolean>(interaction, 'fade');
             const seManager = getConnection(interaction).effectPlayer;
-            seManager.play(name!);
+            seManager.play(name!, fade);
             await interaction.editReply(`Playing effect: ${name}`);
         } catch (error) {
             let errorMsg = 'Error occurred.';
@@ -145,8 +156,11 @@ export const addeffect = {
                 .setMinValue(0)
                 .setMaxValue(100))
         .addBooleanOption(option =>
-            option.setName('fade')
-                .setDescription('Fade in when started and out when stopped (good for ambience), default is false')),
+            option.setName('fadein')
+                .setDescription('Fade in when started (good for ambience), default is false'))
+        .addBooleanOption(option =>
+            option.setName('fadeout')
+                .setDescription('Fade out when stopped, default is false')),
     async execute(interaction: CommandInteraction) {
         try {
             await interaction.deferReply();
@@ -154,10 +168,11 @@ export const addeffect = {
             const seName = getOptionValue<string>(interaction,'name');
             const seLoop = getOptionValue<boolean>(interaction,'loop');
             const seVolume = getOptionValue<number>(interaction, 'volume');
-            const seFade = getOptionValue<boolean>(interaction, 'fade');
+            const seFadeIn = getOptionValue<boolean>(interaction, 'fadein');
+            const seFadeOut = getOptionValue<boolean>(interaction, 'fadeout');
             console.log(`Add Effect ${  seUrl  } ${  seName  } ${  seLoop}` );
             const seManager = getConnection(interaction).effectPlayer;
-            seManager.add(seUrl!, seName!, seLoop, seVolume, seFade ?? false);
+            seManager.add(seUrl!, seName!, seLoop, seVolume, seFadeIn ?? false, seFadeOut ?? false);
             await interaction.editReply(`Adding song to track list from URL: ${seUrl}`);
         } catch (error) {
             let errorMsg = 'Error occurred.';
@@ -176,13 +191,17 @@ export const stopeffect = {
         .addStringOption(option =>
             option.setName('name')
                 .setDescription('The name of a playing effect to remove')
-                .setRequired(true)),
+                .setRequired(true))
+        .addBooleanOption(option =>
+            option.setName('fade')
+                .setDescription('Fade out this time (default: the effect\'s fade-out setting)')),
     async execute(interaction: CommandInteraction) {
         try {
             await interaction.deferReply();
             const seName = getOptionValue<string>(interaction,'name');
+            const fade = getOptionValue<boolean>(interaction, 'fade');
             const seManager = getConnection(interaction).effectPlayer;
-            seManager.stop(seName!);
+            seManager.stop(seName!, fade);
             await interaction.editReply(`Stopping effect: ${seName} from playing`);
         } catch (error) {
             let errorMsg = 'Error occurred.';

@@ -7,7 +7,7 @@ import { io as connectClient, Socket as ClientSocket } from 'socket.io-client';
 import { Guild } from 'discord.js';
 import ConnectionManager from '../src/ConnectionManager';
 import SceneStore from '../src/SceneStore';
-import DynamicAudioMixer from '../src/AudioMixer';
+import DynamicAudioMixer, { FADE_MS } from '../src/AudioMixer';
 import { createApiServer, GuildDirectory } from '../src/api/server';
 import { createWebToken, verifyWebToken } from '../src/api/web-token';
 import { WSEvent } from '../src/types/api';
@@ -125,6 +125,28 @@ describe('control API', () => {
         expect(playing.body.data.effects.effects[0].isPlaying).toBe(true);
         const stopped = await call('POST', `/effects/${GUILD}/trigger`, { name: 'rain' });
         expect(stopped.body.data.effects.effects[0].isPlaying).toBe(false);
+    });
+
+    it('toggles fade in and fade out separately; start and stop follow them', async () => {
+        await call('POST', `/effects/${GUILD}/add`, { name: 'rain', url: 'https://example.com/rain.mp3', loop: true });
+        giveVoice();
+        const mixer = manager.voiceConnections.get(GUILD)!.mixer!;
+
+        const fadingIn = await call('POST', `/effects/${GUILD}/fade-in`, { name: 'rain' });
+        expect(fadingIn.body.data.effects.effects[0]).toMatchObject({ fadeIn: true, fadeOut: false, isPlaying: false });
+
+        await call('POST', `/effects/${GUILD}/trigger`, { name: 'rain' });
+        expect(mixer.addStream).toHaveBeenLastCalledWith('https://example.com/rain.mp3', 'effectrain', true, 100, FADE_MS);
+        await call('POST', `/effects/${GUILD}/trigger`, { name: 'rain' });
+        expect(mixer.stopById).toHaveBeenLastCalledWith('effectrain', 0);
+
+        await call('POST', `/effects/${GUILD}/fade-out`, { name: 'rain' });
+        await call('POST', `/effects/${GUILD}/fade-in`, { name: 'rain' });
+        await call('POST', `/effects/${GUILD}/trigger`, { name: 'rain' });
+        expect(mixer.addStream).toHaveBeenLastCalledWith('https://example.com/rain.mp3', 'effectrain', true, 100, 0);
+        const stopped = await call('POST', `/effects/${GUILD}/trigger`, { name: 'rain' });
+        expect(mixer.stopById).toHaveBeenLastCalledWith('effectrain', FADE_MS);
+        expect(stopped.body.data.effects.effects[0]).toMatchObject({ fadeIn: false, fadeOut: true, isPlaying: false });
     });
 
     it('refuses duplicate effect names and bad input', async () => {

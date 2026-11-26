@@ -20,7 +20,8 @@ export interface SoundEffectState {
     loop: boolean;
     isPlaying: boolean;
     volume: number;
-    fade: boolean;
+    fadeIn: boolean;
+    fadeOut: boolean;
 }
 
 // Effect manager state for API

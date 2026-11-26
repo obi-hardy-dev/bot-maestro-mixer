@@ -200,9 +200,31 @@ describe('ConnectionManager scenes', () => {
         expect(scene.music).toMatchObject({ currentTrack: 0, volume: 40, wasPlaying: true });
         expect(scene.music.tracks).toEqual([{ url: 'https://example.com/a.mp3', name: 'A', trackName: 'A' }]);
         expect(scene.effects).toEqual([
-            { name: 'rain', url: 'https://example.com/rain.mp3', loop: true, volume: 30, fade: false },
-            { name: 'door', url: 'https://example.com/door.mp3', loop: false, volume: 100, fade: false },
+            { name: 'rain', url: 'https://example.com/rain.mp3', loop: true, volume: 30, fadeIn: false, fadeOut: false },
+            { name: 'door', url: 'https://example.com/door.mp3', loop: false, volume: 100, fadeIn: false, fadeOut: false },
         ]);
+    });
+
+    it('saves and restores each effect fade in and fade out setting', () => {
+        const { effectPlayer } = connection;
+        effectPlayer.add('https://example.com/rain.mp3', 'rain', true, 30, true, false);
+        effectPlayer.add('https://example.com/wind.mp3', 'wind', true, 50, false, true);
+        const store = new SceneStore(path.join(dir, 'scenes'));
+        store.saveScene(GUILD, manager.captureScene(GUILD, 'Storm'));
+
+        effectPlayer.clear();
+        manager.applyScene(GUILD, new SceneStore(path.join(dir, 'scenes')).getScene(GUILD, 'storm'));
+
+        expect(effectPlayer.effects.map(({ name, fadeIn, fadeOut }) => ({ name, fadeIn, fadeOut }))).toEqual([
+            { name: 'rain', fadeIn: true, fadeOut: false },
+            { name: 'wind', fadeIn: false, fadeOut: true },
+        ]);
+    });
+
+    it('loads scenes saved before fades existed with fades off', () => {
+        const legacy = makeScene('Old');
+        manager.applyScene(GUILD, legacy);
+        expect(connection.effectPlayer.effects.every(e => !e.fadeIn && !e.fadeOut)).toBe(true);
     });
 
     it('does not mark a one-off /playurl track as resumable', () => {

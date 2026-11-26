@@ -18,7 +18,8 @@ export interface SceneEffect {
     loop: boolean;
     volume: number;
     /** Missing in scenes saved before fades existed */
-    fade?: boolean;
+    fadeIn?: boolean;
+    fadeOut?: boolean;
 }
 
 export interface Scene {
