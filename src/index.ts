@@ -15,6 +15,11 @@ import { Connection } from './ConnectionManager';
 import logger from './utils/logger';
 import { startApiServer } from './api/server';
 import { handleSoundboardButton, SOUNDBOARD_PREFIX, SoundboardTracker } from './Soundboard';
+import { blockedGuilds, handleOwnerCommand } from './OwnerCommands';
+import { soundLibrary } from './SoundLibrary';
+
+// How often uploads that nothing uses any more are deleted
+const UPLOAD_SWEEP_MS = 60 * 60 * 1000;
 
 export const connectionManagerInstance = new ConnectionManager();
 export const soundboardTracker = new SoundboardTracker(connectionManagerInstance);
@@ -30,8 +35,41 @@ const client = new Client({
         GatewayIntentBits.GuildVoiceStates,
     ] });
 
-client.once('clientReady', () => {
+let ownerId = process.env.OWNER_ID;
+
+/** Leaves the server if it's on the BLOCKED_GUILDS list. Returns whether it left. */
+async function leaveIfBlocked(guild: Guild): Promise<boolean> {
+    if (!blockedGuilds().has(guild.id))
+        return false;
+    logger.info(`Leaving blocked server ${guild.name} (${guild.id})`);
+    await guild.leave().catch(error => logger.error(`Couldn't leave ${guild.id}: ${error.message}`));
+    return true;
+}
+
+function sweepUploads(): void {
+    for (const guildId of soundLibrary.guildIds())
+        try {
+            connectionManagerInstance.pruneUploads(guildId);
+        } catch (error) {
+            logger.warn(`Upload sweep failed for ${guildId}: ${error instanceof Error ? error.message : error}`);
+        }
+}
+
+client.once('clientReady', async () => {
     logger.info('Maestro is online!');
+
+    for (const guild of client.guilds.cache.values())
+        await leaveIfBlocked(guild);
+
+    // Owner commands: OWNER_ID, or whoever owns the Discord application
+    if (!ownerId) {
+        const app = await client.application?.fetch().catch(() => undefined);
+        const owner = app?.owner;
+        ownerId = owner && 'ownerId' in owner ? owner.ownerId ?? undefined : owner?.id;
+    }
+
+    sweepUploads();
+    setInterval(sweepUploads, UPLOAD_SWEEP_MS).unref();
 
     // Start the API server
     const apiPort = parseInt(process.env.BOT_API_PORT || '3001', 10);
@@ -42,6 +80,8 @@ client.once('clientReady', () => {
 });
 
 client.on('guildCreate', async (guild) => {
+    if (await leaveIfBlocked(guild))
+        return;
     await deployCommands({ guildId: guild.id });
 
 });
@@ -209,6 +249,18 @@ client.on('messageCreate', async (message: Message) => {
     if (message.content.startsWith('!ping'))
         message.channel.send('Pong!');
 
+
+    if (message.author.id === ownerId) {
+        const reply = handleOwnerCommand(message.content, {
+            guilds: new Map(client.guilds.cache.map(g => [g.id, { name: g.name, memberCount: g.memberCount }])),
+            manager: connectionManagerInstance,
+            library: soundLibrary,
+        });
+        if (reply) {
+            await message.channel.send(reply);
+            return;
+        }
+    }
 
     if (message.content.startsWith('!maestroupdate')) {
         if (!message.guild)

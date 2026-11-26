@@ -171,6 +171,13 @@ export class SceneStore {
 
     // Projects
 
+    /** Every effect URL used by any scene in any of the server's projects. */
+    effectUrls(guildId: string): string[] {
+        return Object.values(this.read(guildId).projects)
+            .flatMap(project => Object.values(project.scenes))
+            .flatMap(scene => scene.effects.map(effect => effect.url));
+    }
+
     getActiveProject(guildId: string): string {
         const data = this.read(guildId);
         return this.project(data, data.activeProject).name;

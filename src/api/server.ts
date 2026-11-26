@@ -8,7 +8,7 @@ import logger from '../utils/logger';
 import { ApiResponse, GuildState, ScenesState, WSEvent } from '../types/api';
 import { DEFAULT_VOLUME } from '../utils/volume';
 import { importFromUrl, importKind } from '../utils/playlist';
-import { MAX_UPLOAD_MB, soundLibrary, UploadError } from '../SoundLibrary';
+import { isUploadUrl, MAX_UPLOAD_MB, soundLibrary, UploadError } from '../SoundLibrary';
 import { verifyWebToken } from './web-token';
 
 /** What the API needs to know about the bot's Discord servers. */
@@ -206,9 +206,11 @@ export function createApiServer(manager: ConnectionManager, directory: GuildDire
         if (Number(req.headers['content-length']) > MAX_UPLOAD_MB * 1024 * 1024)
             throw new ApiError(413, `That file is too large (the limit is ${MAX_UPLOAD_MB} MB)`);
 
+        // Free space taken by sounds nothing uses before checking the quota
+        manager.pruneUploads(guildId);
         let url: string;
         try {
-            url = await soundLibrary.save(req);
+            url = await soundLibrary.save(guildId, req);
         } catch (error) {
             throw error instanceof UploadError ? new ApiError(error.status, error.message) : error;
         }
@@ -239,6 +241,8 @@ export function createApiServer(manager: ConnectionManager, directory: GuildDire
                 break;
             case 'add': {
                 const effectName = requireString(name, 'name').trim();
+                if (isUploadUrl(String(url)) && !soundLibrary.ownedBy(String(url), guildId))
+                    throw new ApiError(400, 'That uploaded sound belongs to another server');
                 if (effectPlayer.effects.some(e => e.name === effectName))
                     throw new ApiError(409, `An effect called "${effectName}" already exists`);
                 effectPlayer.add(requireString(url, 'url'), effectName, loop === true, typeof volume === 'number' ? volume : DEFAULT_VOLUME, fadeIn === true, fadeOut === true);

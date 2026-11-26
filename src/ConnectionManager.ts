@@ -8,6 +8,7 @@ import logger from './utils/logger';
 import { GuildState, WSEventType } from './types/api';
 import { assertVolume, DEFAULT_VOLUME } from './utils/volume';
 import SceneStore, { Scene } from './SceneStore';
+import { soundLibrary } from './SoundLibrary';
 
 export type Connection = {
     voiceConnection: VoiceConnection | undefined,
@@ -277,6 +278,12 @@ class ConnectionManager extends EventEmitter {
             musicPlayer.play(music.currentTrack);
 
         return true;
+    }
+
+    /** Deletes a server's uploaded files that no current effect or saved scene uses. */
+    pruneUploads(guildId: string, library = soundLibrary): number {
+        const current = this.voiceConnections.get(guildId)?.effectPlayer.effects.map(e => e.url) ?? [];
+        return library.prune(guildId, new Set([...current, ...this.scenes.effectUrls(guildId)]));
     }
 
     /** Sets the whole mix's volume (0-100) for a guild. */

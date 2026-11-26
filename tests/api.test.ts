@@ -32,8 +32,8 @@ jest.mock('../src/utils/playlist', () => ({
 }));
 
 const SECRET = 'test-secret';
-const GUILD = '111';
-const OTHER_GUILD = '222';
+const GUILD = '111111111111';
+const OTHER_GUILD = '222222222222';
 
 describe('web tokens', () => {
     const claims = { userId: 'u1', guilds: [GUILD], exp: Date.now() + 60_000 };
@@ -171,7 +171,7 @@ describe('control API', () => {
 
     it('uploads a sound file as a new effect', async () => {
         const library = new SoundLibrary(path.join(dir, 'sounds'));
-        jest.spyOn(soundLibrary, 'save').mockImplementation((input, max) => library.save(input, max));
+        jest.spyOn(soundLibrary, 'save').mockImplementation((guildId, input, max) => library.save(guildId, input, max));
         const upload = (name: string, body: Buffer) => fetch(`${base}/effects/${GUILD}/upload?name=${name}&loop=true&volume=40&fadeIn=true`, {
             method: 'POST',
             headers: { 'Authorization': `Bearer ${SECRET}`, 'Content-Type': 'application/octet-stream' },

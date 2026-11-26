@@ -3,7 +3,8 @@ import { CommandInteraction,
 } from 'discord.js';
 import { getOptionValue, getConnection } from '../utils/Interaction';
 import { FadeDirection } from '../SoundEffectManager';
-import { MAX_UPLOAD_MB, soundLibrary } from '../SoundLibrary';
+import { isUploadUrl, MAX_UPLOAD_MB, soundLibrary } from '../SoundLibrary';
+import { connectionManagerInstance } from '../index';
 import { Readable } from 'stream';
 
 export const playurleffect = {
@@ -182,6 +183,10 @@ export const addeffect = {
             }
 
             let url = seUrl!;
+            if (!file && isUploadUrl(url) && !soundLibrary.ownedBy(url, interaction.guildId!)) {
+                await interaction.editReply('That uploaded sound belongs to another server.');
+                return;
+            }
             if (file) {
                 if (file.size > MAX_UPLOAD_MB * 1024 * 1024) {
                     await interaction.editReply(`That file is too large (the limit is ${MAX_UPLOAD_MB} MB).`);
@@ -190,7 +195,8 @@ export const addeffect = {
                 const download = await fetch(file.url);
                 if (!download.ok || !download.body)
                     throw new Error('Could not download the attachment from Discord.');
-                url = await soundLibrary.save(Readable.fromWeb(download.body as Parameters<typeof Readable.fromWeb>[0]));
+                connectionManagerInstance.pruneUploads(interaction.guildId!);
+                url = await soundLibrary.save(interaction.guildId!, Readable.fromWeb(download.body as Parameters<typeof Readable.fromWeb>[0]));
             }
 
             seManager.add(
