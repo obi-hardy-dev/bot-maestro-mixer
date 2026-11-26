@@ -84,6 +84,10 @@ export function createApiServer(manager: ConnectionManager, directory: GuildDire
     });
 
     app.use(express.json());
+    // Public on purpose: Docker's health check calls it without the secret; it reveals nothing
+    app.get('/health', (_req, res) => {
+        res.json({ success: true, data: { status: 'ok' } });
+    });
     app.use(createAuthMiddleware(secret));
 
     /** The guild's players, created on first use for any server the bot is in. */
@@ -116,8 +120,6 @@ export function createApiServer(manager: ConnectionManager, directory: GuildDire
             scenes: store.listScenes(guildId),
         };
     };
-
-    app.get('/health', route('health', () => ({ status: 'ok' })));
 
     app.get('/guilds', route('guilds', () => directory.guildIds()));
 

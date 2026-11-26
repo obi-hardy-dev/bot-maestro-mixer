@@ -21,7 +21,7 @@ Prices are approximate. Check current pricing before choosing.
 
 | Option | Specs to aim for | ~Cost | Notes |
 |---|---|---|---|
-| **Hetzner Cloud** (CX22 or similar) | 2 vCPU, 4 GB, 40 GB | ~€4–6 | Best value. EU/US locations |
+| **Hetzner Cloud** | 2 vCPU, 4 GB, 40 GB | ~€4–6 in Germany; ~$20 in the US | Cheap only in the EU. From the US, a German server adds ~100–150 ms to playback and volume changes |
 | **DigitalOcean / Vultr** | 1–2 vCPU, 2 GB, 50 GB | ~$12 | Simple, good docs |
 | **AWS Lightsail** | 2 GB, 60 GB | ~$10–12 | Stays in your AWS account; flat price includes transfer |
 | Home PC + Cloudflare Tunnel | — | $0 | Home IPs are rarely blocked by YouTube, but it only runs while the PC is on |
@@ -68,14 +68,16 @@ Each path is a Docker volume, so rebuilding or updating the container never lose
 ## Phases
 
 ### Phase 1: code prep (Claude)
-- [ ] **Storage limits:** play from the Opus cache via ffmpeg and drop the raw audio cache (~12× less disk); cap the download cache (`CACHE_MAX_GB`, default 5, least recently played evicted first); cap uploads per server (`UPLOAD_QUOTA_MB`, default 1024) and clean up files no effect or scene uses
-- [ ] **Configurable paths:** one `DATA_DIR` for scenes, uploads and caches, so a single volume holds them
-- [ ] Dockerfiles for bot and web. The bot image needs `python3` for yt-dlp on Linux; ffmpeg comes from `ffmpeg-static` (x64 and ARM)
-- [ ] `docker-compose.yml`, `Caddyfile`, `.env.production.example` for both apps
-- [ ] Health checks (`/health` already exists on the bot)
-- [ ] **Open-use safeguards:** limit simultaneous downloads (e.g. 2) so imports can't overload the server; `BLOCKED_GUILDS` so Maestro leaves listed servers; owner-only commands to remove one uploaded file or all of a server's uploads (takedown requests)
-- [ ] **Terms & Privacy page** on the dashboard: what's stored (scenes, uploads, server IDs), what may be uploaded, removal contact. Link it in the Discord Developer Portal
-- [ ] Test the full stack locally with `docker compose up`
+- [x] **Storage limits:** play from the Opus cache via ffmpeg and drop the raw audio cache (~12× less disk); cap the download cache (`CACHE_MAX_GB`, default 5, least recently played evicted first); cap uploads per server (`UPLOAD_QUOTA_MB`, default 1024) and clean up files no effect or scene uses
+- [x] **Configurable paths:** one `DATA_DIR` for scenes, uploads and caches, so a single volume holds them
+- [x] Dockerfiles for bot and web. The bot image needs `python3` for yt-dlp on Linux; ffmpeg comes from `ffmpeg-static` (x64 and ARM)
+- [x] `docker-compose.yml`, `Caddyfile`, `.env.production.example` for both apps
+- [x] Health checks (`/health` already exists on the bot)
+- [x] **Open-use safeguards:** limit simultaneous downloads (e.g. 2) so imports can't overload the server; `BLOCKED_GUILDS` so Maestro leaves listed servers; owner-only commands to remove one uploaded file or all of a server's uploads (takedown requests)
+- [x] **Terms & Privacy page** on the dashboard: what's stored (scenes, uploads, server IDs), what may be uploaded, removal contact. Link it in the Discord Developer Portal
+- [ ] Build the images locally (needs Docker Desktop running)
+
+Deploy files: `deploy/docker-compose.yml`, `deploy/Caddyfile`, `deploy/*.env.example`; Dockerfiles in both repos.
 
 ### Phase 2: server setup (you, with step-by-step notes)
 - [ ] Create the VPS (Ubuntu LTS), add your SSH key, firewall: allow 22, 80, 443 only

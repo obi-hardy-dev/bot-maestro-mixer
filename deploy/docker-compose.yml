@@ -1,0 +1,69 @@
+# Maestro: bot + dashboard + Caddy (HTTPS).
+#
+# Expects the two repos side by side:
+#   ~/maestro/Maestro/deploy/docker-compose.yml   (this file)
+#   ~/maestro/maestro-web
+#
+# Setup: copy bot.env.example -> bot.env, web.env.example -> web.env, .env.example -> .env
+# and fill them in. Then:  docker compose up -d --build
+
+name: maestro
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  bot:
+    build: ..
+    env_file: bot.env
+    environment:
+      DATA_DIR: /data
+      BOT_API_PORT: "3001"
+      WEB_URL: https://${MAESTRO_DOMAIN}
+    volumes:
+      - maestro-data:/data
+    restart: unless-stopped
+    mem_limit: 1g
+    logging: *logging
+
+  web:
+    build: ../../maestro-web
+    env_file: web.env
+    environment:
+      BOT_API_URL: http://bot:3001
+      # The browser's live-updates socket goes through Caddy on the same domain
+      BOT_WS_URL: https://${MAESTRO_DOMAIN}
+      NEXTAUTH_URL: https://${MAESTRO_DOMAIN}
+    depends_on:
+      - bot
+    restart: unless-stopped
+    mem_limit: 512m
+    logging: *logging
+
+  caddy:
+    image: caddy:2.8.4
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      MAESTRO_DOMAIN: ${MAESTRO_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - web
+    restart: unless-stopped
+    mem_limit: 128m
+    logging: *logging
+
+volumes:
+  # Scenes, uploads and the download cache. Back up scenes/ and sounds/.
+  maestro-data:
+  # HTTPS certificates
+  caddy-data:
+  caddy-config:

@@ -1,0 +1,15 @@
+# Caddy gets and renews the HTTPS certificate for MAESTRO_DOMAIN automatically.
+# Only two things are public: the dashboard, and the bot's live-updates socket
+# (token-checked). The bot's control API stays on the private Docker network.
+
+{$MAESTRO_DOMAIN} {
+	encode zstd gzip
+
+	handle /socket.io/* {
+		reverse_proxy bot:3001
+	}
+
+	handle {
+		reverse_proxy web:3000
+	}
+}

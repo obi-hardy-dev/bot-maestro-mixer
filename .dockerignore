@@ -1,0 +1,16 @@
+node_modules
+dist
+coverage
+.git
+.env
+.env.*
+!.env.example
+data
+semanager
+musicplayer
+.sounds
+.audio-cache
+.audio-cache-pcm
+deploy
+tests
+*.log

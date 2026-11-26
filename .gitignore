@@ -23,3 +23,6 @@ data/
 # Local tooling
 .claude/settings.local.json
 .sounds/
+deploy/.env
+deploy/bot.env
+deploy/web.env

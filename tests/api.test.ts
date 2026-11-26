@@ -107,6 +107,10 @@ describe('control API', () => {
         expect((await call('GET', '/guilds', undefined, 'wrong')).status).toBe(401);
     });
 
+    it('answers the health check without the secret (for Docker)', async () => {
+        expect((await call('GET', '/health', undefined, 'wrong')).status).toBe(200);
+    });
+
     it('lists every server the bot is in', async () => {
         expect((await call('GET', '/guilds')).body.data).toEqual([GUILD, OTHER_GUILD]);
     });
