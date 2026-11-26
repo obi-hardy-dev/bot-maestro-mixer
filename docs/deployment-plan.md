@@ -1,7 +1,7 @@
 # Deployment plan: Maestro + dashboard
 
 **Status:** proposed (2026-11-25)
-**Inputs:** 1–3 Discord servers (one group), budget ~$5–15/month, dashboard public on a subdomain with HTTPS. The website currently runs on a small AWS instance (t2/t3/t4g micro/small).
+**Inputs:** open to other communities but niche (well under 100 servers; Discord requires verification past 100), budget ~$5–15/month, dashboard public on a subdomain with HTTPS. The website currently runs on a small AWS instance (t2/t3/t4g micro/small).
 
 ## Recommendation
 
@@ -73,6 +73,8 @@ Each path is a Docker volume, so rebuilding or updating the container never lose
 - [ ] Dockerfiles for bot and web. The bot image needs `python3` for yt-dlp on Linux; ffmpeg comes from `ffmpeg-static` (x64 and ARM)
 - [ ] `docker-compose.yml`, `Caddyfile`, `.env.production.example` for both apps
 - [ ] Health checks (`/health` already exists on the bot)
+- [ ] **Open-use safeguards:** limit simultaneous downloads (e.g. 2) so imports can't overload the server; `BLOCKED_GUILDS` so Maestro leaves listed servers; owner-only commands to remove one uploaded file or all of a server's uploads (takedown requests)
+- [ ] **Terms & Privacy page** on the dashboard: what's stored (scenes, uploads, server IDs), what may be uploaded, removal contact. Link it in the Discord Developer Portal
 - [ ] Test the full stack locally with `docker compose up`
 
 ### Phase 2: server setup (you, with step-by-step notes)
@@ -86,11 +88,15 @@ Each path is a Docker volume, so rebuilding or updating the container never lose
 - [ ] `docker compose up -d --build`
 - [ ] Discord Developer Portal: add redirect `https://maestro.yoursite.com/api/auth/callback/discord`
 - [ ] Sign in, join a voice channel, play something; `!maestroupdate` in each server
+- [ ] Developer Portal: turn on "Public Bot" and share the invite link where you want it
 
 ### Phase 4: safety nets
 - [ ] Nightly backup of `data/scenes` and `.sounds` (provider snapshots or a small script to S3)
 - [ ] Disk usage alert (provider monitoring or a cron email at 80%)
 - [ ] Update routine: `git pull && docker compose up -d --build` (CI can come later)
+
+## Later (before larger communities join)
+- "DJ role" per server: admins choose who can control Maestro (today any member can)
 
 ## Open questions
 - Which host (Hetzner, DigitalOcean, Lightsail, or home)?
