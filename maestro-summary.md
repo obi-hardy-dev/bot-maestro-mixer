@@ -107,10 +107,11 @@ Maestro/
 - No deployment config found. Running it is manual (`npm run build && npm run start:prod`).
 
 ## Next Steps (Prioritized)
-1. Live-test volume and scenes in Discord (run `!maestroupdate` first), then merge `feature/volume-scenes`
-2. ~~Live events for the web~~ + ~~Discord soundboard buttons~~ (done: `docs/features/feature-live-events.md`, `feature-soundboard.md`)
-3. Web security, then the maestro-web dashboard
-4. Fades/crossfades (builds on the volume ramp), playlist import, uploaded sound files
+1. ~~Volume and scenes~~, ~~live events~~, ~~soundboard buttons~~, ~~web security + dashboard~~, ~~real-time volume~~, ~~fades~~, ~~playlist import~~ (all done)
+2. Uploaded sound files for effects
+3. Share API types and web-token code between Maestro and maestro-web (currently copied)
+4. Later: start playback while a long track is still downloading (stream the download/convert instead of waiting for the whole file)
+5. Later: Spotify developer credentials to import playlists past the first 100 tracks
 
 ---
 **Usage:** `Based on maestro-summary.md: [task]. Follow Jarvis/config/coding-styles.yaml`
