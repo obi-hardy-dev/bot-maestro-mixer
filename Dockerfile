@@ -1,5 +1,6 @@
 # Maestro Discord bot
 # python3: yt-dlp (installed by youtube-dl-exec) is a Python program on Linux.
+# deno: yt-dlp uses it to solve YouTube's JavaScript challenges.
 # ffmpeg comes from the ffmpeg-static package (x64 and ARM builds).
 
 FROM node:24-bookworm-slim AS build
@@ -17,6 +18,7 @@ FROM node:24-bookworm-slim
 RUN apt-get update \
     && apt-get install -y --no-install-recommends python3 ca-certificates \
     && rm -rf /var/lib/apt/lists/*
+COPY --from=denoland/deno:bin-2.1.4 /deno /usr/local/bin/deno
 WORKDIR /app
 ENV NODE_ENV=production \
     DATA_DIR=/data

@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readdirSync, rmSync, statSync, unlinkSync, utime
 import path from 'path';
 import logger from './logger';
 import { paths } from './paths';
+import { cookieArgs, ytDlpPath } from './ytdlp';
 
 export interface VideoInfo {
     title: string;
@@ -55,26 +56,20 @@ function removeLegacyPcmCache(): void {
     }
 }
 
-const ytDlpPath = () => path.join(
-    process.cwd(),
-    'node_modules',
-    'youtube-dl-exec',
-    'bin',
-    process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp',
-);
-
 export async function getVideoInfo(url: string): Promise<VideoInfo> {
     const videoId = extractVideoId(url);
 
     if (!videoId)
         throw new Error(`Invalid YouTube URL: ${url}`);
 
+    const cookies = cookieArgs();
     const info = await youtubedl(url, {
         dumpSingleJson: true,
         noCheckCertificates: true,
         noWarnings: true,
         preferFreeFormats: true,
-    }) as { title?: string, duration?: number };
+        ...(cookies.cookiesFile ? { cookies: cookies.cookiesFile } : {}),
+    }).finally(cookies.cleanup) as { title?: string, duration?: number };
 
     return {
         title: info.title || 'Unknown',
@@ -167,7 +162,9 @@ function runDownload(url: string, videoId: string, outputPath: string): Promise<
     logger.info(`Starting download for video: ${videoId}`);
     return new Promise<string>((resolve, reject) => {
         // yt-dlp writes to a .part file and renames it when done, so a partial download never looks finished
+        const cookies = cookieArgs();
         const ytdlp = spawn(ytDlpPath(), [
+            ...cookies.args,
             '-f', 'bestaudio',
             '-o', outputPath,
             '--no-warnings',
@@ -184,11 +181,13 @@ function runDownload(url: string, videoId: string, outputPath: string): Promise<
         });
 
         ytdlp.on('error', (error) => {
+            cookies.cleanup();
             logger.error(`yt-dlp download error: ${error.message}`);
             reject(error);
         });
 
         ytdlp.on('close', (code) => {
+            cookies.cleanup();
             if (code === 0 && existsSync(outputPath)) {
                 logger.info(`Download complete for video: ${videoId}`);
                 enforceCacheLimit(CACHE_MAX_BYTES, CACHE_DIR, outputPath);

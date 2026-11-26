@@ -37,11 +37,36 @@ yt-dlp -f bestaudio -o '/tmp/test.%(ext)s' 'https://www.youtube.com/watch?v=VIDE
 - "Sign in to confirm you're not a bot" or a 403: **stop here**. There are workarounds
   (a cookies file from a logged-in browser, or another region/provider).
 
+If you're blocked, try YouTube cookies:
+
+1. **(Windows)** In a **private/incognito window**, sign in to YouTube with a **throwaway** Google
+   account. Export the cookies with a browser extension ("Get cookies.txt LOCALLY" for
+   Chrome/Edge, "cookies.txt" for Firefox), then **close the private window right away**.
+2. **(Windows)** Copy it up (the extension may name it `www.youtube.com_cookies.txt`):
+   ```powershell
+   scp "$HOME\Downloads\www.youtube.com_cookies.txt" root@SERVER_IP:/root/cookies.txt
+   ```
+3. Retry with cookies and Deno (yt-dlp uses it to solve YouTube's checks):
+   ```bash
+   apt install -y unzip && curl -fsSL https://deno.land/install.sh | sh -s -- -y
+   export PATH="$HOME/.deno/bin:$PATH"
+   yt-dlp --cookies /root/cookies.txt -f bestaudio -o '/tmp/test.%(ext)s' 'https://www.youtube.com/watch?v=VIDEO_ID'
+   ```
+
+If that works, keep the file; step 6 gives it to the bot. Treat it like a password.
+
 ## 3. Install Docker
 
 ```bash
 curl -fsSL https://get.docker.com | sh
 docker --version
+```
+
+**On a 1 GB server, add swap** (building the dashboard needs more memory than running it):
+```bash
+fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
+echo '/swapfile none swap sw 0 0' >> /etc/fstab
+free -h
 ```
 
 ## 4. Point a subdomain at the server
@@ -74,6 +99,10 @@ nano .env       # MAESTRO_DOMAIN=maestro.yourdomain.com
 nano bot.env    # DISCORD_TOKEN, DISCORD_CLIENT_ID, BOT_API_SECRET (copy from your local Maestro .env)
 nano web.env    # DISCORD_CLIENT_ID/SECRET, NEXTAUTH_SECRET, BOT_API_SECRET (from your local maestro-web .env)
 chmod 600 bot.env web.env
+
+# YouTube cookies, if you needed them in step 2
+mkdir -p secrets && mv /root/cookies.txt secrets/cookies.txt
+chmod 644 secrets/cookies.txt   # readable by the bot inside its container
 ```
 
 Discord Developer Portal → your app → OAuth2 → Redirects: add
@@ -112,6 +141,12 @@ cd ~/maestro/Maestro && git pull ~/maestro.bundle feature/deploy-prep
 cd ~/maestro/maestro-web && git pull ~/maestro-web.bundle feature/deploy-prep
 cd ~/maestro/Maestro/deploy && docker compose up -d --build
 ```
+
+### When YouTube downloads start failing
+
+yt-dlp updates itself each time the bot starts, so first try `docker compose restart bot`.
+If YouTube asks to "confirm you're not a bot" again, the cookies have expired: export
+fresh ones (step 2), replace `secrets/cookies.txt`, and restart the bot.
 
 ### Switching back to running the bot on your PC
 

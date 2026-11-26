@@ -17,6 +17,7 @@ import { startApiServer } from './api/server';
 import { handleSoundboardButton, SOUNDBOARD_PREFIX, SoundboardTracker } from './Soundboard';
 import { blockedGuilds, handleOwnerCommand } from './OwnerCommands';
 import { soundLibrary } from './SoundLibrary';
+import { updateYtDlp } from './utils/ytdlp';
 
 // How often uploads that nothing uses any more are deleted
 const UPLOAD_SWEEP_MS = 60 * 60 * 1000;
@@ -70,6 +71,7 @@ client.once('clientReady', async () => {
 
     sweepUploads();
     setInterval(sweepUploads, UPLOAD_SWEEP_MS).unref();
+    updateYtDlp();
 
     // Start the API server
     const apiPort = parseInt(process.env.BOT_API_PORT || '3001', 10);

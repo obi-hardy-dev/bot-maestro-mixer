@@ -1,7 +1,7 @@
 import spotifyUrlInfo from 'spotify-url-info';
 import { spawn } from 'child_process';
-import path from 'path';
 import logger from './logger';
+import { cookieArgs, ytDlpPath } from './ytdlp';
 
 // Initialize spotify-url-info with fetch
 const { getPreview } = spotifyUrlInfo(fetch);
@@ -82,15 +82,9 @@ export async function getSpotifyTrackInfo(url: string): Promise<SpotifyTrackInfo
  */
 export async function listYouTubeEntries(target: string): Promise<YouTubeSearchResult[]> {
     return new Promise((resolve) => {
-        const ytdlpPath = path.join(
-            process.cwd(),
-            'node_modules',
-            'youtube-dl-exec',
-            'bin',
-            process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp',
-        );
-
-        const ytdlp = spawn(ytdlpPath, [
+        const cookies = cookieArgs();
+        const ytdlp = spawn(ytDlpPath(), [
+            ...cookies.args,
             '--dump-json',
             '--no-download',
             '--no-warnings',
@@ -110,6 +104,7 @@ export async function listYouTubeEntries(target: string): Promise<YouTubeSearchR
         });
 
         ytdlp.on('close', (code) => {
+            cookies.cleanup();
             if (code !== 0) {
                 logger.error(`yt-dlp listing failed: ${stderr}`);
                 resolve([]);
@@ -136,6 +131,7 @@ export async function listYouTubeEntries(target: string): Promise<YouTubeSearchR
         });
 
         ytdlp.on('error', (error) => {
+            cookies.cleanup();
             logger.error(`yt-dlp process error: ${error.message}`);
             resolve([]);
         });

@@ -23,8 +23,12 @@ services:
       DATA_DIR: /data
       BOT_API_PORT: "3001"
       WEB_URL: https://${MAESTRO_DOMAIN}
+      # YouTube blocks many server IPs; cookies from a throwaway account get past it
+      YTDLP_COOKIES: /secrets/cookies.txt
+      YTDLP_AUTO_UPDATE: "true"
     volumes:
       - maestro-data:/data
+      - ./secrets:/secrets:ro
     restart: unless-stopped
     mem_limit: 1g
     logging: *logging

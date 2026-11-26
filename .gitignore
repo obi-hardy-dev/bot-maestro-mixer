@@ -26,3 +26,4 @@ data/
 deploy/.env
 deploy/bot.env
 deploy/web.env
+deploy/secrets/
