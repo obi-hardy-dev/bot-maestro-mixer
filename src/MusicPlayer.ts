@@ -42,6 +42,8 @@ export class MusicPlayer extends EventEmitter {
     length: number;
     volume: number = DEFAULT_VOLUME;
     lookup: TrackLookup = youtubeLookup;
+    /** The playing track's audio is still downloading/converting (long tracks can take a while) */
+    loading = false;
     // Bumped by every play or stop, so a YouTube search that finishes late can tell it's stale
     private playRequest = 0;
     private lookups = new Map<Track, Promise<boolean>>();
@@ -68,6 +70,7 @@ export class MusicPlayer extends EventEmitter {
             loop: this.loop,
             volume: this.volume,
             finding: this.isFinding(),
+            loading: this.loading,
             currentTrackInfo: currentTrackData ? {
                 name: currentTrackData.trackName || currentTrackData.name || 'Unknown',
                 url: currentTrackData.url,
@@ -245,6 +248,11 @@ export class MusicPlayer extends EventEmitter {
             throw new Error('Music Player | Unable to pause, no player created');
         if (!this.playingId)
             throw new Error('Music Player | No track currently playing');
+        // Nothing to pause yet while it's still loading: treat it as cancelling
+        if (this.loading) {
+            this.stop();
+            return false;
+        }
         if (this.isPlaying)
             this.isPlaying = this.player.pauseById(this.playingId, FADE_MS);
         else
@@ -261,6 +269,7 @@ export class MusicPlayer extends EventEmitter {
         this.fadeOutCurrent('urltrack');
         this.playingId = 'urltrack';
         this.player.addStream(url, 'urltrack', false, this.volume, FADE_MS);
+        this.loading = true;
         this.isPlaying = true;
         this.emit('track-change', { index: -1, url });
         this.emit('playback-status', true);
@@ -318,6 +327,7 @@ export class MusicPlayer extends EventEmitter {
         this.fadeOutCurrent(id);
         this.player.addStream(track.url, id, false, this.volume, fadeIn ? FADE_MS : 0);
         this.playingId = id;
+        this.loading = true;
         this.isPlaying = true;
         this.emit('track-change', { index: this.currentTrack, track });
         this.emit('playback-status', true);
@@ -333,8 +343,28 @@ export class MusicPlayer extends EventEmitter {
             this.player?.stopById(this.playingId, FADE_MS);
     }
 
+    /** The mixer has the audio for stream `id` and it's starting. */
+    markReady(id: string): void {
+        if (id !== this.playingId || !this.loading)
+            return;
+        this.loading = false;
+        this.emit('state-change', this.getState());
+    }
+
+    /** Stream `id` couldn't be loaded (e.g. download failed): stop instead of spinning forever. */
+    markFailed(id: string): void {
+        if (id !== this.playingId)
+            return;
+        logger.warn(`Music Player | Track failed to load: ${id}`);
+        this.loading = false;
+        this.playingId = undefined;
+        this.isPlaying = false;
+        this.emit('playback-status', false);
+    }
+
     stop() {
         this.playRequest++;
+        this.loading = false;
         if (this.playingId)
             this.player?.stopById(this.playingId, FADE_MS);
         this.playingId = undefined;

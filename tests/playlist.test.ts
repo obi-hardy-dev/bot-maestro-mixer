@@ -1,5 +1,6 @@
 import MusicPlayer, { TrackLookup } from '../src/MusicPlayer';
 import DynamicAudioMixer from '../src/AudioMixer';
+import SoundEffectManager from '../src/SoundEffectManager';
 import { importFromUrl, importKind, spotifyTrack } from '../src/utils/playlist';
 import { getSpotifyTrackInfo, listYouTubeEntries } from '../src/utils/spotify';
 
@@ -186,5 +187,65 @@ describe('MusicPlayer with tracks found on the go', () => {
         expect(player.isPlaying).toBe(false);
         await answer('a-ha - Take On Me', yt('aha'));
         expect(mixer.addStream).not.toHaveBeenCalled();
+    });
+});
+
+describe('loading state for long downloads', () => {
+    const mixer = () => ({ addStream: jest.fn(), stopById: jest.fn(), removeStream: jest.fn(), setVolume: jest.fn(), pauseById: jest.fn() });
+
+    it('music shows loading until its audio is ready', () => {
+        const player = new MusicPlayer('guild');
+        player.lookup = { find: jest.fn(), prefetch: jest.fn() };
+        player.player = mixer() as unknown as DynamicAudioMixer;
+        player.addTracks([{ url: 'https://www.youtube.com/watch?v=long', name: 'Long mix' }]);
+
+        player.play(0);
+        expect(player.getState()).toMatchObject({ isPlaying: true, loading: true });
+        player.markReady('trackhttps://www.youtube.com/watch?v=other');
+        expect(player.loading).toBe(true);
+        player.markReady('trackhttps://www.youtube.com/watch?v=long');
+        expect(player.getState().loading).toBe(false);
+    });
+
+    it('pausing while loading cancels instead of failing', () => {
+        const player = new MusicPlayer('guild');
+        player.lookup = { find: jest.fn(), prefetch: jest.fn() };
+        const m = mixer();
+        player.player = m as unknown as DynamicAudioMixer;
+        player.addTracks([{ url: 'https://www.youtube.com/watch?v=long', name: 'Long mix' }]);
+        player.play(0);
+
+        expect(player.togglePause()).toBe(false);
+        expect(m.pauseById).not.toHaveBeenCalled();
+        expect(player.getState()).toMatchObject({ isPlaying: false, loading: false });
+    });
+
+    it('a track that fails to load stops rather than spinning forever', () => {
+        const player = new MusicPlayer('guild');
+        player.lookup = { find: jest.fn(), prefetch: jest.fn() };
+        player.player = mixer() as unknown as DynamicAudioMixer;
+        player.addTracks([{ url: 'https://www.youtube.com/watch?v=gone', name: 'Gone' }]);
+        player.play(0);
+
+        player.markFailed('trackhttps://www.youtube.com/watch?v=gone');
+        expect(player.getState()).toMatchObject({ isPlaying: false, loading: false });
+    });
+
+    it('effects show loading until ready, and stop if they fail', () => {
+        const effects = new SoundEffectManager('guild');
+        effects.player = mixer() as unknown as DynamicAudioMixer;
+        effects.add('https://www.youtube.com/watch?v=rain', 'rain', true);
+        effects.add('https://www.youtube.com/watch?v=wind', 'wind', true);
+
+        effects.play('rain');
+        effects.play('wind');
+        expect(effects.getState().effects.map(e => e.loading)).toEqual([true, true]);
+
+        effects.markReady('rain');
+        effects.markFailed('wind');
+        expect(effects.getState().effects).toEqual([
+            expect.objectContaining({ name: 'rain', isPlaying: true, loading: false }),
+            expect.objectContaining({ name: 'wind', isPlaying: false, loading: false }),
+        ]);
     });
 });

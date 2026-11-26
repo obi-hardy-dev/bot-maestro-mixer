@@ -262,6 +262,7 @@ describe('MusicPlayer', () => {
         it('should pause when playing', () => {
             musicPlayer.add(createTrack('url1', 'Track 1'));
             musicPlayer.play(0);
+            musicPlayer.markReady('trackurl1');
             musicPlayer.isPlaying = true;
 
             const result = musicPlayer.togglePause();
@@ -273,6 +274,7 @@ describe('MusicPlayer', () => {
         it('should play when paused', () => {
             musicPlayer.add(createTrack('url1', 'Track 1'));
             musicPlayer.play(0);
+            musicPlayer.markReady('trackurl1');
             musicPlayer.isPlaying = false;
 
             const result = musicPlayer.togglePause();

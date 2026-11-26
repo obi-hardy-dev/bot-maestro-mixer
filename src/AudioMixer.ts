@@ -637,6 +637,7 @@ class DynamicAudioMixer extends EventEmitter {
                 });
 
                 this.mixer.addStream(stream, id, info.fadeInMs);
+                this.emit('stream-ready', id);
             } else {
                 // Non-PCM stream - need ffmpeg to convert
                 const ffmpeg = spawn(FFMPEG_PATH, [
@@ -697,6 +698,7 @@ class DynamicAudioMixer extends EventEmitter {
                 });
 
                 this.mixer.addStream(ffmpeg.stdout, id, info.fadeInMs);
+                this.emit('stream-ready', id);
             }
         };
 
@@ -706,8 +708,10 @@ class DynamicAudioMixer extends EventEmitter {
             .then(result => setupStream(result.stream, result.isPcm))
             .catch((error) => {
                 logger.error(`Failed to get audio stream for ${id}: ${error.message}`);
-                if (this.streams.get(id) === info)
+                if (this.streams.get(id) === info) {
                     this.streams.delete(id);
+                    this.emit('stream-failed', id, error.message);
+                }
             });
     }
 

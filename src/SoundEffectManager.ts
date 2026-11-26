@@ -14,6 +14,8 @@ type SoundEffect = {
     fadeIn: boolean,
     /** Fade out when stopped or paused */
     fadeOut: boolean,
+    /** Started, but its audio is still downloading/converting */
+    loading?: boolean,
 };
 
 /** Fade length for a start or stop: an explicit choice wins over the effect's own setting. */
@@ -45,6 +47,7 @@ class SoundEffectManager extends EventEmitter {
                 volume: e.volume,
                 fadeIn: e.fadeIn,
                 fadeOut: e.fadeOut,
+                loading: Boolean(e.loading),
             })),
         };
     }
@@ -134,6 +137,7 @@ class SoundEffectManager extends EventEmitter {
             throw new Error('Effect Manager | Effect not found');
         logger.info(`SoundEffectManager.play - name: ${name}, url: ${effect.url}, loop: ${effect.loop}`);
         effect.isPlaying = true;
+        effect.loading = true;
         this.player.addStream(effect.url, `effect${effect.name}`, effect.loop, effect.volume, fadeMs(effect.fadeIn, fade));
         this.emit('effect-started', { name: effect.name, url: effect.url });
     }
@@ -173,6 +177,7 @@ class SoundEffectManager extends EventEmitter {
             logger.debug(`Stopping effect: ${name}`);
             this.player.stopById(`effect${name}`, fadeMs(se.fadeOut, fade));
             se.isPlaying = false;
+            se.loading = false;
             this.emit('effect-stopped', { name: se.name });
         }
     }
@@ -184,8 +189,29 @@ class SoundEffectManager extends EventEmitter {
                 continue;
             this.player?.stopById(`effect${effect.name}`, fadeMs(effect.fadeOut));
             effect.isPlaying = false;
+            effect.loading = false;
             this.emit('effect-stopped', { name: effect.name });
         }
+    }
+
+    /** The mixer has this effect's audio and it's starting. */
+    markReady(name: string): void {
+        const effect = this.effects.find(e => e.name === name);
+        if (!effect?.loading)
+            return;
+        effect.loading = false;
+        this.emit('effects-update', this.getState());
+    }
+
+    /** The effect's audio couldn't be loaded: show it as stopped. */
+    markFailed(name: string): void {
+        const effect = this.effects.find(e => e.name === name);
+        if (!effect?.isPlaying)
+            return;
+        logger.warn(`Effect Manager | Effect failed to load: ${name}`);
+        effect.loading = false;
+        effect.isPlaying = false;
+        this.emit('effect-stopped', { name: effect.name });
     }
 
     /** Marks an effect as stopped after it finished playing on its own. */

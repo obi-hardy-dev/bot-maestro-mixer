@@ -9,6 +9,8 @@ export interface MusicPlayerState {
     volume: number;
     /** The current track is being looked up on YouTube before it starts */
     finding?: boolean;
+    /** The current track is downloading/converting; audio hasn't started yet */
+    loading?: boolean;
     currentTrackInfo?: {
         name: string;
         url: string;
@@ -24,6 +26,8 @@ export interface SoundEffectState {
     volume: number;
     fadeIn: boolean;
     fadeOut: boolean;
+    /** Started, but its audio is still downloading/converting */
+    loading?: boolean;
 }
 
 // Effect manager state for API

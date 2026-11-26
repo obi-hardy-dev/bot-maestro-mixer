@@ -129,6 +129,19 @@ class ConnectionManager extends EventEmitter {
                 if (id.startsWith('effect'))
                     connection?.effectPlayer.markEnded(id.slice('effect'.length));
             });
+            // Long downloads: the UI shows a spinner until the audio actually starts
+            connection.mixer.on('stream-ready', (id: string) => {
+                if (id.startsWith('effect'))
+                    connection?.effectPlayer.markReady(id.slice('effect'.length));
+                else
+                    connection?.musicPlayer.markReady(id);
+            });
+            connection.mixer.on('stream-failed', (id: string) => {
+                if (id.startsWith('effect'))
+                    connection?.effectPlayer.markFailed(id.slice('effect'.length));
+                else
+                    connection?.musicPlayer.markFailed(id);
+            });
             this.notifyStateChange(guild.id);
         }
 

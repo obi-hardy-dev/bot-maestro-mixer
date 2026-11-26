@@ -160,6 +160,23 @@ describe('DynamicAudioMixer streams that are still loading', () => {
         expect(stream.destroyed).toBe(true);
     });
 
+    it('says when a stream is ready to play, or failed to load', async () => {
+        const ready = jest.fn();
+        const failed = jest.fn();
+        mixer.on('stream-ready', ready);
+        mixer.on('stream-failed', failed);
+        jest.mocked(getAudioStreamReliable)
+            .mockResolvedValueOnce(new Readable({ read() {} }))
+            .mockRejectedValueOnce(new Error('download failed'));
+
+        mixer.addStream('https://youtube.com/watch?v=a', 'trackA');
+        mixer.addStream('https://youtube.com/watch?v=b', 'effectrain');
+        await flush();
+
+        expect(ready).toHaveBeenCalledWith('trackA');
+        expect(failed).toHaveBeenCalledWith('effectrain', 'download failed');
+    });
+
     it('starts the newest stream when one id is replaced while loading', async () => {
         const first = new Readable({ read() {} });
         const second = new Readable({ read() {} });
