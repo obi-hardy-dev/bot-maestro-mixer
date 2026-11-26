@@ -2,51 +2,35 @@ import { AudioPlayerStatus, createAudioPlayer, createAudioResource, StreamType, 
 import { Readable, Transform, TransformCallback } from 'stream';
 import { spawn, ChildProcess } from 'child_process';
 import EventEmitter from 'events';
-import { getAudioStreamReliable, isYouTubeUrl } from './utils/youtube';
+import { getAudioFile, isYouTubeUrl } from './utils/youtube';
 import logger from './utils/logger';
 import { FFMPEG_PATH } from './utils/ffmpeg';
 import { isUploadUrl, soundLibrary } from './SoundLibrary';
-import { createReadStream } from 'fs';
 
-interface FetchResult {
-    stream: Readable;
-    isPcm: boolean;
-}
+/** Where a stream's audio comes from: a local file (cache, uploads) or a network stream. ffmpeg decodes both. */
+type AudioSource = { file: string } | { stream: Readable };
 
 /**
- * Fetches audio stream from URL.
- * For YouTube URLs: Downloads file first (cached), converts to PCM, then streams from local file.
- * For direct URLs: Fetches directly via HTTP (needs ffmpeg conversion).
+ * Finds the audio for a URL:
+ * - uploaded files and YouTube videos (downloaded once into the cache) are local files;
+ * - other URLs (direct mp3/wav links) are fetched as a stream.
  */
-async function fetchAudioStream(url: string): Promise<FetchResult> {
-    logger.info(`fetchAudioStream called with URL: ${url}`);
-    logger.info(`Is YouTube URL: ${isYouTubeUrl(url)}`);
-
-    // An uploaded file: stored as Opus, decoded by ffmpeg like any other non-PCM source
+async function fetchAudioSource(url: string): Promise<AudioSource> {
     if (isUploadUrl(url)) {
         const file = soundLibrary.resolve(url);
         if (!file)
             throw new Error(`Uploaded sound file is missing: ${url}`);
-        return { stream: createReadStream(file), isPcm: false };
+        return { file };
     }
 
-    if (isYouTubeUrl(url)) {
-        // Use yt-dlp to download first, convert to PCM, then stream from file
-        // The stream is already raw PCM - no ffmpeg needed during playback!
-        logger.info('Using yt-dlp download for YouTube URL');
-        const stream = await getAudioStreamReliable(url);
-        return { stream, isPcm: true };
-    } else {
-        // For direct audio URLs (mp3, wav, etc.), fetch directly
-        // These still need ffmpeg to convert to PCM
-        logger.info(`Fetching direct audio URL: ${url}`);
-        const response = await fetch(url);
-        logger.info(`Fetch response status: ${response.status}`);
-        if (!response.ok || !response.body)
-            throw new Error(`Failed to fetch audio stream: ${response.status}`);
+    if (isYouTubeUrl(url))
+        return { file: await getAudioFile(url) };
 
-        return { stream: Readable.fromWeb(response.body as any), isPcm: false };
-    }
+    logger.info(`Fetching direct audio URL: ${url}`);
+    const response = await fetch(url);
+    if (!response.ok || !response.body)
+        throw new Error(`Failed to fetch audio stream: ${response.status}`);
+    return { stream: Readable.fromWeb(response.body as Parameters<typeof Readable.fromWeb>[0]) };
 }
 
 const MB = 1024 * 1024;
@@ -625,97 +609,66 @@ class DynamicAudioMixer extends EventEmitter {
         this.streams.set(id, info);
         this.mixer.setStreamGain(id, volumeToGain(volume));
 
-        const setupStream = (stream: Readable, isPcm: boolean) => {
+        const setupStream = (source: AudioSource) => {
             // Stopped or replaced while it was loading (e.g. skipped quickly): don't start it
             if (this.streams.get(id) !== info) {
                 logger.debug(`Discarding stream for ${id}; it was stopped while loading`);
-                stream.destroy();
+                if ('stream' in source)
+                    source.stream.destroy();
                 return;
             }
-            logger.info(`Setting up stream for ${id}, stream readable: ${stream.readable}, isPcm: ${isPcm}`);
 
-            if (isPcm) {
-                // Stream is already raw PCM - pipe directly to mixer (no ffmpeg needed!)
-                logger.info(`Direct PCM streaming for ${id} - no ffmpeg process needed`);
+            // Decode to 48 kHz stereo PCM for the mixer. Files are read by ffmpeg directly
+            // (it can seek, which some formats need); network streams are piped in.
+            const ffmpeg = spawn(FFMPEG_PATH, [
+                '-i', 'file' in source ? source.file : 'pipe:0',
+                '-f', 's16le',
+                '-ar', '48000',
+                '-ac', '2',
+                'pipe:1',
+            ]);
+            this.ffmpegProcesses.set(id, ffmpeg);
 
-                stream.on('error', (error) => {
-                    logger.error(`Stream error for ${id}: ${error.message}`);
-                });
-
-                stream.on('close', () => {
-                    logger.debug(`Stream closed: ${id}`);
-                });
-
-                this.mixer.addStream(stream, id, info.fadeInMs);
-                this.emit('stream-ready', id);
-            } else {
-                // Non-PCM stream - need ffmpeg to convert
-                const ffmpeg = spawn(FFMPEG_PATH, [
-                    '-i', 'pipe:0',
-                    '-f', 's16le',
-                    '-ar', '48000',
-                    '-ac', '2',
-                    'pipe:1',
-                ]);
-
-                // Track the ffmpeg process for cleanup
-                this.ffmpegProcesses.set(id, ffmpeg);
-
-                ffmpeg.on('error', (error) => {
-                    logger.error(`FFmpeg error for ${id}: ${error.message}`);
-                });
-
-                ffmpeg.on('exit', (code, signal) => {
-                    logger.info(`FFmpeg exited for ${id} with code ${code}, signal ${signal}`);
+            ffmpeg.on('error', (error) => {
+                logger.error(`FFmpeg error for ${id}: ${error.message}`);
+            });
+            ffmpeg.on('exit', (code, signal) => {
+                logger.debug(`FFmpeg exited for ${id} with code ${code}, signal ${signal}`);
+                if (this.ffmpegProcesses.get(id) === ffmpeg)
                     this.ffmpegProcesses.delete(id);
-                    // Unpipe stream to prevent EPIPE errors
-                    stream.unpipe(ffmpeg.stdin);
-                });
+                if ('stream' in source)
+                    source.stream.unpipe(ffmpeg.stdin);
+            });
+            ffmpeg.stderr.on('data', (data) => {
+                const msg = data.toString().trim();
+                if (msg && !msg.includes('size=') && !msg.includes('time='))
+                    logger.debug(`FFmpeg stderr for ${id}: ${msg}`);
+            });
+            ffmpeg.stdout.on('error', (error) => {
+                logger.error(`FFmpeg stdout error for ${id}: ${error.message}`);
+            });
 
-                // Log ffmpeg stderr for debugging
-                ffmpeg.stderr.on('data', (data) => {
-                    const msg = data.toString().trim();
-                    if (msg && !msg.includes('size=') && !msg.includes('time='))
-                        logger.debug(`FFmpeg stderr for ${id}: ${msg}`);
-
-                });
-
-                // Handle EPIPE and other write errors on ffmpeg stdin
+            if ('stream' in source) {
+                const { stream } = source;
                 ffmpeg.stdin.on('error', (error) => {
-                    if (error.message.includes('EPIPE'))
-                        logger.debug(`FFmpeg stdin closed for ${id} (EPIPE - normal during cleanup)`);
-                    else
+                    // EPIPE is normal when a stream is stopped mid-way
+                    if (!error.message.includes('EPIPE'))
                         logger.error(`FFmpeg stdin error for ${id}: ${error.message}`);
-
-                    // Unpipe to stop sending data
                     stream.unpipe(ffmpeg.stdin);
                 });
-
-                stream.pipe(ffmpeg.stdin);
-
                 stream.on('error', (error) => {
                     logger.error(`Stream error for ${id}: ${error.message}`);
                     stream.unpipe(ffmpeg.stdin);
                 });
-
-                stream.on('close', () => {
-                    logger.debug(`Stream closed: ${id}`);
-                });
-
-                // Handle errors on ffmpeg stdout (the output we're reading from)
-                ffmpeg.stdout.on('error', (error) => {
-                    logger.error(`FFmpeg stdout error for ${id}: ${error.message}`);
-                });
-
-                this.mixer.addStream(ffmpeg.stdout, id, info.fadeInMs);
-                this.emit('stream-ready', id);
+                stream.pipe(ffmpeg.stdin);
             }
+
+            this.mixer.addStream(ffmpeg.stdout, id, info.fadeInMs);
+            this.emit('stream-ready', id);
         };
 
-        // fetchAudioStream is always async now (downloads file first for YouTube)
-        // Returns { stream, isPcm } to indicate if ffmpeg is needed
-        fetchAudioStream(url)
-            .then(result => setupStream(result.stream, result.isPcm))
+        fetchAudioSource(url)
+            .then(setupStream)
             .catch((error) => {
                 logger.error(`Failed to get audio stream for ${id}: ${error.message}`);
                 if (this.streams.get(id) === info) {

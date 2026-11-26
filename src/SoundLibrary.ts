@@ -6,6 +6,7 @@ import { Readable, Transform } from 'stream';
 import { pipeline } from 'stream/promises';
 import { FFMPEG_PATH } from './utils/ffmpeg';
 import logger from './utils/logger';
+import { paths } from './utils/paths';
 
 /** Effect URLs for uploaded files look like `upload:<uuid>`. */
 export const UPLOAD_PREFIX = 'upload:';
@@ -43,7 +44,7 @@ const sizeLimit = (maxBytes: number) => {
  */
 export default class SoundLibrary {
     constructor(
-        private readonly dir = path.join(process.cwd(), '.sounds'),
+        private readonly dir = paths.sounds,
         private readonly ffmpegPath = FFMPEG_PATH,
     ) {}
 

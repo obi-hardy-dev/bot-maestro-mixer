@@ -12,7 +12,7 @@ import {
 
 jest.mock('../src/utils/youtube', () => ({
     getVideoInfo: jest.fn().mockResolvedValue({ title: 'Test' }),
-    getAudioStreamReliable: jest.fn(),
+    getAudioFile: jest.fn(),
     isYouTubeUrl: jest.fn().mockReturnValue(false),
 }));
 

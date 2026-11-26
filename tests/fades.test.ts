@@ -1,12 +1,27 @@
 import { Readable } from 'stream';
 import DynamicAudioMixer, { AudioMixingTransform } from '../src/AudioMixer';
-import { getAudioStreamReliable } from '../src/utils/youtube';
+import { EventEmitter } from 'events';
+import { PassThrough } from 'stream';
+import { getAudioFile } from '../src/utils/youtube';
 
 jest.mock('../src/utils/youtube', () => ({
     getVideoInfo: jest.fn(),
-    getAudioStreamReliable: jest.fn(),
+    getAudioFile: jest.fn(),
     isYouTubeUrl: jest.fn().mockReturnValue(true),
 }));
+
+// Stand-in ffmpeg: records how it was started and produces no audio
+const mockSpawn = jest.fn();
+jest.mock('child_process', () => ({
+    ...jest.requireActual('child_process'),
+    spawn: (...args: unknown[]) => mockSpawn(...args),
+}));
+const fakeFfmpeg = () => Object.assign(new EventEmitter(), {
+    stdin: new PassThrough(),
+    stdout: new PassThrough(),
+    stderr: new PassThrough(),
+    kill: jest.fn(),
+});
 
 // One mix tick is 10 ms of 48 kHz stereo 16-bit audio
 const TICK_BYTES = 1920;
@@ -134,6 +149,8 @@ describe('DynamicAudioMixer streams that are still loading', () => {
     let mixer: DynamicAudioMixer;
 
     beforeEach(() => {
+        mockSpawn.mockReset();
+        mockSpawn.mockImplementation(fakeFfmpeg);
         mixer = new DynamicAudioMixer();
     });
 
@@ -143,21 +160,29 @@ describe('DynamicAudioMixer streams that are still loading', () => {
 
     const inner = () => (mixer as unknown as { mixer: AudioMixingTransform }).mixer;
     const flush = () => new Promise(resolve => setImmediate(resolve));
+    const ffmpegInputs = () => mockSpawn.mock.calls.map(([, args]) => (args as string[])[1]);
+
+    it('hands cached files to ffmpeg by path', async () => {
+        jest.mocked(getAudioFile).mockResolvedValueOnce('/cache/a.opus');
+        mixer.addStream('https://youtube.com/watch?v=aaaaaaaaaaa', 'trackA');
+        await flush();
+        expect(ffmpegInputs()).toEqual(['/cache/a.opus']);
+        expect(inner().hasStream('trackA')).toBe(true);
+    });
 
     it('discards a stream that was stopped before it finished loading', async () => {
-        let deliver: (stream: Readable) => void = () => undefined;
-        jest.mocked(getAudioStreamReliable).mockReturnValueOnce(new Promise(resolve => {
+        let deliver: (file: string) => void = () => undefined;
+        jest.mocked(getAudioFile).mockReturnValueOnce(new Promise(resolve => {
             deliver = resolve;
         }));
-        mixer.addStream('https://youtube.com/watch?v=a', 'trackA', false, 100, 1000);
+        mixer.addStream('https://youtube.com/watch?v=aaaaaaaaaaa', 'trackA', false, 100, 1000);
         mixer.stopById('trackA', 1000);
 
-        const stream = new Readable({ read() {} });
-        deliver(stream);
+        deliver('/cache/a.opus');
         await flush();
 
         expect(inner().hasStream('trackA')).toBe(false);
-        expect(stream.destroyed).toBe(true);
+        expect(mockSpawn).not.toHaveBeenCalled();
     });
 
     it('says when a stream is ready to play, or failed to load', async () => {
@@ -165,12 +190,12 @@ describe('DynamicAudioMixer streams that are still loading', () => {
         const failed = jest.fn();
         mixer.on('stream-ready', ready);
         mixer.on('stream-failed', failed);
-        jest.mocked(getAudioStreamReliable)
-            .mockResolvedValueOnce(new Readable({ read() {} }))
+        jest.mocked(getAudioFile)
+            .mockResolvedValueOnce('/cache/a.opus')
             .mockRejectedValueOnce(new Error('download failed'));
 
-        mixer.addStream('https://youtube.com/watch?v=a', 'trackA');
-        mixer.addStream('https://youtube.com/watch?v=b', 'effectrain');
+        mixer.addStream('https://youtube.com/watch?v=aaaaaaaaaaa', 'trackA');
+        mixer.addStream('https://youtube.com/watch?v=bbbbbbbbbbb', 'effectrain');
         await flush();
 
         expect(ready).toHaveBeenCalledWith('trackA');
@@ -178,23 +203,20 @@ describe('DynamicAudioMixer streams that are still loading', () => {
     });
 
     it('starts the newest stream when one id is replaced while loading', async () => {
-        const first = new Readable({ read() {} });
-        const second = new Readable({ read() {} });
-        let deliverFirst: (stream: Readable) => void = () => undefined;
-        jest.mocked(getAudioStreamReliable)
+        let deliverFirst: (file: string) => void = () => undefined;
+        jest.mocked(getAudioFile)
             .mockReturnValueOnce(new Promise(resolve => {
                 deliverFirst = resolve;
             }))
-            .mockResolvedValueOnce(second);
+            .mockResolvedValueOnce('/cache/second.opus');
 
-        mixer.addStream('https://youtube.com/watch?v=a', 'trackA');
-        mixer.addStream('https://youtube.com/watch?v=a', 'trackA');
+        mixer.addStream('https://youtube.com/watch?v=aaaaaaaaaaa', 'trackA');
+        mixer.addStream('https://youtube.com/watch?v=aaaaaaaaaaa', 'trackA');
         await flush();
-        deliverFirst(first);
+        deliverFirst('/cache/first.opus');
         await flush();
 
         expect(inner().hasStream('trackA')).toBe(true);
-        expect(first.destroyed).toBe(true);
-        expect(second.destroyed).toBe(false);
+        expect(ffmpegInputs()).toEqual(['/cache/second.opus']);
     });
 });

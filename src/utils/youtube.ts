@@ -1,10 +1,9 @@
 import youtubedl from 'youtube-dl-exec';
-import { Readable } from 'stream';
 import { spawn } from 'child_process';
-import { createReadStream, existsSync, mkdirSync, unlinkSync, statSync, readdirSync, renameSync } from 'fs';
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync, unlinkSync, utimesSync } from 'fs';
 import path from 'path';
 import logger from './logger';
-import { FFMPEG_PATH } from './ffmpeg';
+import { paths } from './paths';
 
 export interface VideoInfo {
     title: string;
@@ -12,26 +11,57 @@ export interface VideoInfo {
     duration: number;
 }
 
-// Cache directory for downloaded audio
-const CACHE_DIR = path.join(process.cwd(), '.audio-cache');
-// Cache directory for converted PCM audio (ready to play)
-const PCM_CACHE_DIR = path.join(process.cwd(), '.audio-cache-pcm');
+/** The download cache is trimmed to this size, least recently played first. */
+export const CACHE_MAX_BYTES = (Number(process.env.CACHE_MAX_GB) || 5) * 1024 ** 3;
+/** Downloads beyond this wait their turn, so several imports can't swamp a small server. */
+export const MAX_CONCURRENT_DOWNLOADS = Number(process.env.MAX_CONCURRENT_DOWNLOADS) || 2;
 
-// Ensure cache directories exist
-if (!existsSync(CACHE_DIR))
-    mkdirSync(CACHE_DIR, { recursive: true });
+const CACHE_DIR = paths.audioCache;
+mkdirSync(CACHE_DIR, { recursive: true });
+removeLegacyPcmCache();
 
-if (!existsSync(PCM_CACHE_DIR))
-    mkdirSync(PCM_CACHE_DIR, { recursive: true });
-
-
-// Track active downloads to avoid duplicates
+// Downloads in progress, so two requests for one video share a download
 const activeDownloads = new Map<string, Promise<string>>();
-// Same for PCM conversions, so a prefetch and a play never convert one video twice
-const activeConversions = new Map<string, Promise<string>>();
 
-// Track downloaded files for cleanup
-const downloadedFiles = new Set<string>();
+let runningDownloads = 0;
+const waitingDownloads: (() => void)[] = [];
+
+/** Runs `task` once a download slot is free. A finished task hands its slot straight to the next in line. */
+async function withDownloadSlot<T>(task: () => Promise<T>): Promise<T> {
+    if (runningDownloads < MAX_CONCURRENT_DOWNLOADS)
+        runningDownloads++;
+    else
+        await new Promise<void>(resolve => waitingDownloads.push(resolve));
+    try {
+        return await task();
+    } finally {
+        const next = waitingDownloads.shift();
+        if (next)
+            next();
+        else
+            runningDownloads--;
+    }
+}
+
+/** Older versions kept a raw PCM copy of every track (~12x the size); playback no longer needs it. */
+function removeLegacyPcmCache(): void {
+    if (!existsSync(paths.legacyPcmCache))
+        return;
+    try {
+        rmSync(paths.legacyPcmCache, { recursive: true, force: true });
+        logger.info(`Removed the old raw audio cache: ${paths.legacyPcmCache}`);
+    } catch (error) {
+        logger.warn(`Couldn't remove the old raw audio cache: ${error instanceof Error ? error.message : error}`);
+    }
+}
+
+const ytDlpPath = () => path.join(
+    process.cwd(),
+    'node_modules',
+    'youtube-dl-exec',
+    'bin',
+    process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp',
+);
 
 export async function getVideoInfo(url: string): Promise<VideoInfo> {
     const videoId = extractVideoId(url);
@@ -39,13 +69,12 @@ export async function getVideoInfo(url: string): Promise<VideoInfo> {
     if (!videoId)
         throw new Error(`Invalid YouTube URL: ${url}`);
 
-
     const info = await youtubedl(url, {
         dumpSingleJson: true,
         noCheckCertificates: true,
         noWarnings: true,
         preferFreeFormats: true,
-    }) as any;
+    }) as { title?: string, duration?: number };
 
     return {
         title: info.title || 'Unknown',
@@ -54,52 +83,91 @@ export async function getVideoInfo(url: string): Promise<VideoInfo> {
     };
 }
 
+/** Records that a cached file was just used, so the size cap evicts it last. */
+function markUsed(file: string): void {
+    try {
+        const now = new Date();
+        utimesSync(file, now, now);
+    } catch {
+        // Gone or locked; it'll simply be re-downloaded if needed
+    }
+}
+
 /**
- * Downloads audio to a local file and returns the file path.
- * Uses caching to avoid re-downloading the same video.
+ * Deletes the least recently used cached files until the cache fits in `maxBytes`.
+ * `keep` (the file just downloaded) is never evicted. Files that can't be deleted
+ * (open on Windows) are skipped.
+ */
+export function enforceCacheLimit(maxBytes = CACHE_MAX_BYTES, dir = CACHE_DIR, keep?: string): void {
+    const files = readdirSync(dir)
+        // yt-dlp's in-progress files
+        .filter(name => !name.endsWith('.part') && !name.endsWith('.ytdl'))
+        .flatMap(name => {
+            const file = path.join(dir, name);
+            try {
+                const stats = statSync(file);
+                return [{ file, size: stats.size, used: stats.mtimeMs }];
+            } catch {
+                return [];
+            }
+        })
+        .sort((a, b) => a.used - b.used);
+
+    let total = files.reduce((sum, f) => sum + f.size, 0);
+    for (const { file, size } of files) {
+        if (total <= maxBytes)
+            break;
+        if (file === keep)
+            continue;
+        try {
+            unlinkSync(file);
+            total -= size;
+            logger.info(`Cache full: removed ${path.basename(file)}`);
+        } catch {
+            // In use; try the next one
+        }
+    }
+}
+
+/**
+ * Downloads a video's audio into the cache (once) and returns the file path.
+ * The file keeps YouTube's own format; ffmpeg decodes it during playback.
  */
 export async function downloadAudio(url: string): Promise<string> {
     const videoId = extractVideoId(url);
-
     if (!videoId)
         throw new Error(`Invalid YouTube URL: ${url}`);
 
-
     const outputPath = path.join(CACHE_DIR, `${videoId}.opus`);
-
-    // Check if already downloaded
     try {
         if (existsSync(outputPath)) {
-            const stats = statSync(outputPath);
-            if (stats.size > 0) {
+            if (statSync(outputPath).size > 0) {
                 logger.info(`Using cached audio for video: ${videoId}`);
                 return outputPath;
             }
-            // Empty file, delete and re-download
             unlinkSync(outputPath);
         }
     } catch {
-        // File may have been deleted between check and stat, proceed with download
+        // Deleted between check and stat: download again
     }
 
-    // Check if download is already in progress
-    if (activeDownloads.has(videoId)) {
+    const pending = activeDownloads.get(videoId);
+    if (pending) {
         logger.info(`Download already in progress for: ${videoId}`);
-        return activeDownloads.get(videoId)!;
+        return pending;
     }
 
+    const download = withDownloadSlot(() => runDownload(url, videoId, outputPath))
+        .finally(() => activeDownloads.delete(videoId));
+    activeDownloads.set(videoId, download);
+    return download;
+}
+
+function runDownload(url: string, videoId: string, outputPath: string): Promise<string> {
     logger.info(`Starting download for video: ${videoId}`);
-
-    const downloadPromise = new Promise<string>((resolve, reject) => {
-        const ytdlpPath = path.join(
-            process.cwd(),
-            'node_modules',
-            'youtube-dl-exec',
-            'bin',
-            process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp',
-        );
-
-        const ytdlp = spawn(ytdlpPath, [
+    return new Promise<string>((resolve, reject) => {
+        // yt-dlp writes to a .part file and renames it when done, so a partial download never looks finished
+        const ytdlp = spawn(ytDlpPath(), [
             '-f', 'bestaudio',
             '-o', outputPath,
             '--no-warnings',
@@ -117,129 +185,31 @@ export async function downloadAudio(url: string): Promise<string> {
 
         ytdlp.on('error', (error) => {
             logger.error(`yt-dlp download error: ${error.message}`);
-            activeDownloads.delete(videoId);
             reject(error);
         });
 
         ytdlp.on('close', (code) => {
-            activeDownloads.delete(videoId);
             if (code === 0 && existsSync(outputPath)) {
                 logger.info(`Download complete for video: ${videoId}`);
-                downloadedFiles.add(outputPath);
+                enforceCacheLimit(CACHE_MAX_BYTES, CACHE_DIR, outputPath);
                 resolve(outputPath);
             } else {
                 reject(new Error(`yt-dlp exited with code ${code}`));
             }
         });
     });
-
-    activeDownloads.set(videoId, downloadPromise);
-    return downloadPromise;
 }
 
-/**
- * Convert opus file to raw PCM format for direct playback.
- * This eliminates the need for ffmpeg during playback.
- */
-async function convertToPcm(opusPath: string, videoId: string): Promise<string> {
-    const pending = activeConversions.get(videoId);
-    if (pending)
-        return pending;
-    const conversion = runConversion(opusPath, videoId).finally(() => activeConversions.delete(videoId));
-    activeConversions.set(videoId, conversion);
-    return conversion;
+/** The cached audio file for a video, downloading it first if needed. */
+export async function getAudioFile(url: string): Promise<string> {
+    const file = await downloadAudio(url);
+    markUsed(file);
+    return file;
 }
 
-/**
- * Converts to a temporary file and renames it when complete, so a half-written
- * file is never mistaken for a finished one (which would cut the track short).
- */
-async function runConversion(opusPath: string, videoId: string): Promise<string> {
-    const pcmPath = path.join(PCM_CACHE_DIR, `${videoId}.pcm`);
-    const partPath = `${pcmPath}.part`;
-
-    // Check if PCM file already exists and is valid
-    try {
-        if (existsSync(pcmPath)) {
-            const stats = statSync(pcmPath);
-            if (stats.size > 0) {
-                logger.info(`Using cached PCM for video: ${videoId}`);
-                return pcmPath;
-            }
-            // Empty file, delete and reconvert
-            unlinkSync(pcmPath);
-        }
-    } catch {
-        // File may have been deleted, proceed with conversion
-    }
-
-    logger.info(`Converting to PCM for video: ${videoId}`);
-
-    return new Promise((resolve, reject) => {
-        const ffmpeg = spawn(FFMPEG_PATH, [
-            '-i', opusPath,
-            '-f', 's16le',
-            '-ar', '48000',
-            '-ac', '2',
-            '-y', // Overwrite output file
-            partPath,
-        ]);
-
-        ffmpeg.stderr.on('data', (data) => {
-            const msg = data.toString().trim();
-            // Only log non-progress messages
-            if (msg && !msg.includes('size=') && !msg.includes('time=') && !msg.includes('frame='))
-                logger.debug(`FFmpeg conversion: ${msg}`);
-
-        });
-
-        ffmpeg.on('error', (error) => {
-            logger.error(`FFmpeg conversion error: ${error.message}`);
-            reject(error);
-        });
-
-        ffmpeg.on('close', (code) => {
-            if (code === 0 && existsSync(partPath)) {
-                renameSync(partPath, pcmPath);
-                const stats = statSync(pcmPath);
-                logger.info(`PCM conversion complete for ${videoId}: ${(stats.size / 1024 / 1024).toFixed(1)}MB`);
-                resolve(pcmPath);
-            } else {
-                if (existsSync(partPath))
-                    unlinkSync(partPath);
-                reject(new Error(`FFmpeg conversion exited with code ${code}`));
-            }
-        });
-    });
-}
-
-/**
- * New recommended function: Download first, convert to PCM, then return file stream.
- * Much more reliable for long audio files - no ffmpeg process during playback.
- */
-export async function getAudioStreamReliable(url: string): Promise<Readable> {
-    const videoId = extractVideoId(url);
-    if (!videoId)
-        throw new Error(`Invalid YouTube URL: ${url}`);
-
-
-    // Download opus file
-    const opusPath = await downloadAudio(url);
-
-    // Convert to PCM (cached)
-    const pcmPath = await convertToPcm(opusPath, videoId);
-
-    // Return stream from PCM file
-    logger.info(`Streaming PCM file: ${pcmPath}`);
-    return createReadStream(pcmPath);
-}
-
-/** Downloads and converts a track ahead of time, so it starts without a wait when played. */
+/** Downloads a track ahead of time, so it starts without a wait when played. */
 export async function prefetchAudio(url: string): Promise<void> {
-    const videoId = extractVideoId(url);
-    if (!videoId)
-        return;
-    await convertToPcm(await downloadAudio(url), videoId);
+    await downloadAudio(url);
 }
 
 export function extractVideoId(url: string): string | null {
@@ -253,7 +223,6 @@ export function extractVideoId(url: string): string | null {
         const match = url.match(pattern);
         if (match)
             return match[1];
-
     }
 
     return null;
@@ -263,67 +232,30 @@ export function isYouTubeUrl(url: string): boolean {
     return extractVideoId(url) !== null;
 }
 
-/**
- * Clean up a specific cached file (both opus and PCM)
- */
+/** Removes one video's cached audio. */
 export function clearCache(videoId: string): boolean {
-    let cleared = false;
-
-    const opusPath = path.join(CACHE_DIR, `${videoId}.opus`);
-    if (existsSync(opusPath)) {
-        unlinkSync(opusPath);
-        downloadedFiles.delete(opusPath);
-        cleared = true;
-    }
-
-    const pcmPath = path.join(PCM_CACHE_DIR, `${videoId}.pcm`);
-    if (existsSync(pcmPath)) {
-        unlinkSync(pcmPath);
-        cleared = true;
-    }
-
-    if (cleared)
-        logger.info(`Cleared cache for: ${videoId}`);
-
-    return cleared;
+    const file = path.join(CACHE_DIR, `${videoId}.opus`);
+    if (!existsSync(file))
+        return false;
+    unlinkSync(file);
+    logger.info(`Cleared cache for: ${videoId}`);
+    return true;
 }
 
-/**
- * Clean up all cached files (both opus and PCM)
- */
+/** Empties the download cache (files in use are skipped). */
 export function clearAllCache(): void {
-    // Clear opus cache
-    for (const filePath of downloadedFiles)
+    for (const name of readdirSync(CACHE_DIR))
         try {
-            if (existsSync(filePath))
-                unlinkSync(filePath);
-
+            unlinkSync(path.join(CACHE_DIR, name));
         } catch {
-            // File may have been deleted by another process, ignore
+            // In use or already gone
         }
-
-    downloadedFiles.clear();
-
-    // Clear PCM cache directory
-    try {
-        const pcmFiles = readdirSync(PCM_CACHE_DIR);
-        for (const file of pcmFiles)
-            try {
-                unlinkSync(path.join(PCM_CACHE_DIR, file));
-            } catch {
-                // Ignore errors
-            }
-
-    } catch {
-        // PCM cache dir may not exist
-    }
-
     logger.info('Cleared all audio cache');
 }
 
 export default {
     getVideoInfo,
-    getAudioStreamReliable,
+    getAudioFile,
     downloadAudio,
     extractVideoId,
     clearCache,

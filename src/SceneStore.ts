@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { paths } from './utils/paths';
 import logger from './utils/logger';
 import { Track } from './Track';
 import { DEFAULT_VOLUME } from './utils/volume';
@@ -68,7 +69,7 @@ const keyOf = (name: string): string => name.trim().toLowerCase();
  */
 export class SceneStore {
     constructor(
-        private readonly baseDir = path.join('data', 'scenes'),
+        private readonly baseDir = paths.scenes,
         private readonly legacyDirs = { music: 'musicplayer', effects: 'semanager' },
     ) {}
 
