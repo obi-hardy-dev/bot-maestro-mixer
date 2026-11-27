@@ -15,11 +15,11 @@ leaves the server's settings alone.
 .\deploy\deploy.ps1 -Server root@1.2.3.4     # the first time (the server is remembered)
 .\deploy\deploy.ps1                          # after that
 .\deploy\deploy.ps1 -Only bot                # rebuild just the bot
-.\deploy\deploy.ps1 -Branch master
+.\deploy\deploy.ps1 -Branch feature/x        # try a branch other than master
 #>
 param(
     [string]$Server,
-    [string]$Branch = 'feature/deploy-prep',
+    [string]$Branch = 'master',
     [ValidateSet('all', 'bot', 'web')][string]$Only = 'all',
     # Don't upload the prod.env files
     [switch]$SkipEnv

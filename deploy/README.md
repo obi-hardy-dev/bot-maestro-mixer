@@ -85,11 +85,11 @@ cd C:\dev\projects\bots\maestro-web; git bundle create ..\maestro-web.bundle --a
 cd C:\dev\projects\bots
 scp maestro.bundle maestro-web.bundle root@SERVER_IP:~
 ```
-On the server (use the branch you want to run, e.g. `feature/deploy-prep` or `master`):
+On the server (master is the version to run):
 ```bash
 mkdir -p ~/maestro && cd ~/maestro
-git clone -b feature/deploy-prep ~/maestro.bundle Maestro
-git clone -b feature/deploy-prep ~/maestro-web.bundle maestro-web
+git clone -b master ~/maestro.bundle Maestro
+git clone -b master ~/maestro-web.bundle maestro-web
 ```
 
 ## 6. Settings
@@ -142,7 +142,7 @@ Commit your changes, then **(Windows)** from the Maestro folder:
 .\deploy\deploy.ps1 -Server root@SERVER_IP   # the first time; the server is remembered
 .\deploy\deploy.ps1                          # after that
 .\deploy\deploy.ps1 -Only bot                # just the bot (or -Only web)
-.\deploy\deploy.ps1 -Branch master           # a different branch
+.\deploy\deploy.ps1 -Branch feature/x        # try a branch other than master
 ```
 It bundles the branch from both repos, copies them up, rebuilds one service at a time,
 clears build leftovers, and waits until everything is healthy (or shows the logs if not).
