@@ -18,7 +18,7 @@ FROM node:24-bookworm-slim
 RUN apt-get update \
     && apt-get install -y --no-install-recommends python3 ca-certificates \
     && rm -rf /var/lib/apt/lists/*
-COPY --from=denoland/deno:bin-2.1.4 /deno /usr/local/bin/deno
+COPY --from=denoland/deno:bin-2.8.3 /deno /usr/local/bin/deno
 WORKDIR /app
 ENV NODE_ENV=production \
     DATA_DIR=/data
