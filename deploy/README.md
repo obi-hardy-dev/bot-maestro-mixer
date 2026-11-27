@@ -39,9 +39,11 @@ yt-dlp -f bestaudio -o '/tmp/test.%(ext)s' 'https://www.youtube.com/watch?v=VIDE
 
 If you're blocked, try YouTube cookies:
 
-1. **(Windows)** In a **private/incognito window**, sign in to YouTube with a **throwaway** Google
-   account. Export the cookies with a browser extension ("Get cookies.txt LOCALLY" for
-   Chrome/Edge, "cookies.txt" for Firefox), then **close the private window right away**.
+1. **(Windows)** In a **new private/incognito window**, sign in to YouTube with a **throwaway**
+   Google account. In that same tab, go to `https://www.youtube.com/robots.txt`, export the
+   cookies with a browser extension ("Get cookies.txt LOCALLY" for Chrome/Edge, "cookies.txt"
+   for Firefox), then **close the private window right away**. Don't sign out or keep browsing:
+   either one makes YouTube rotate the cookies and the exported file stops working.
 2. **(Windows)** Copy it up (the extension may name it `www.youtube.com_cookies.txt`):
    ```powershell
    scp "$HOME\Downloads\www.youtube.com_cookies.txt" root@SERVER_IP:/root/cookies.txt
