@@ -10,7 +10,7 @@ import { makeWav } from './helpers/wav';
 
 jest.mock('../src/utils/youtube', () => ({
     getVideoInfo: jest.fn().mockResolvedValue({ title: 'T' }),
-    getAudioFile: jest.fn(),
+    getAudioSource: jest.fn(),
     isYouTubeUrl: jest.fn().mockReturnValue(false),
 }));
 

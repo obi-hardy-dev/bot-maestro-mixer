@@ -8,7 +8,7 @@ import { credentialMatches } from '../src/api/server';
 
 jest.mock('../src/utils/youtube', () => ({
     getVideoInfo: jest.fn().mockResolvedValue({ title: 'Resolved Title' }),
-    getAudioFile: jest.fn(),
+    getAudioSource: jest.fn(),
     isYouTubeUrl: jest.fn().mockReturnValue(false),
 }));
 

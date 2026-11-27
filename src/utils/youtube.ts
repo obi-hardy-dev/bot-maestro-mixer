@@ -1,7 +1,10 @@
 import youtubedl from 'youtube-dl-exec';
 import { spawn } from 'child_process';
-import { existsSync, mkdirSync, readdirSync, rmSync, statSync, unlinkSync, utimesSync } from 'fs';
+import { EventEmitter } from 'events';
+import { createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, unlinkSync, utimesSync } from 'fs';
 import path from 'path';
+import { Readable } from 'stream';
+import { GrowingFile, GrowingFileReader } from './GrowingFileReader';
 import logger from './logger';
 import { paths } from './paths';
 import { checkYtDlpOutput, cookieArgs, ytDlpPath } from './ytdlp';
@@ -20,19 +23,20 @@ export const MAX_CONCURRENT_DOWNLOADS = Number(process.env.MAX_CONCURRENT_DOWNLO
 const CACHE_DIR = paths.audioCache;
 mkdirSync(CACHE_DIR, { recursive: true });
 removeLegacyPcmCache();
+removeStalePartials();
 
 // Downloads in progress, so two requests for one video share a download
-const activeDownloads = new Map<string, Promise<string>>();
+const activeDownloads = new Map<string, Download>();
 
 let runningDownloads = 0;
 const waitingDownloads: (() => void)[] = [];
 
-/** Runs `task` once a download slot is free. A finished task hands its slot straight to the next in line. */
-async function withDownloadSlot<T>(task: () => Promise<T>): Promise<T> {
+/** Runs `task` once a download slot is free (`urgent` ones go first). A finished task hands its slot straight to the next in line. */
+async function withDownloadSlot<T>(task: () => Promise<T>, urgent = false): Promise<T> {
     if (runningDownloads < MAX_CONCURRENT_DOWNLOADS)
         runningDownloads++;
     else
-        await new Promise<void>(resolve => waitingDownloads.push(resolve));
+        await new Promise<void>(resolve => (urgent ? waitingDownloads.unshift(resolve) : waitingDownloads.push(resolve)));
     try {
         return await task();
     } finally {
@@ -42,6 +46,13 @@ async function withDownloadSlot<T>(task: () => Promise<T>): Promise<T> {
         else
             runningDownloads--;
     }
+}
+
+/** Unfinished downloads left by a crash or restart; nothing is downloading yet at startup. */
+function removeStalePartials(): void {
+    for (const name of readdirSync(CACHE_DIR))
+        if (name.endsWith('.part'))
+            rmSync(path.join(CACHE_DIR, name), { force: true });
 }
 
 /** Older versions kept a raw PCM copy of every track (~12x the size); playback no longer needs it. */
@@ -127,49 +138,89 @@ export function enforceCacheLimit(maxBytes = CACHE_MAX_BYTES, dir = CACHE_DIR, k
     }
 }
 
-/**
- * Downloads a video's audio into the cache (once) and returns the file path.
- * The file keeps YouTube's own format; ffmpeg decodes it during playback.
- */
-export async function downloadAudio(url: string): Promise<string> {
-    const videoId = extractVideoId(url);
-    if (!videoId)
-        throw new Error(`Invalid YouTube URL: ${url}`);
+/** A download into the cache. Playback can follow it (GrowingFileReader) while it runs. */
+interface Download extends GrowingFile {
+    path: string;
+    finished: boolean;
+    error?: Error;
+    readonly events: EventEmitter;
+    /** Settles once audio starts arriving on disk (or the download finishes or fails). */
+    readonly started: Promise<void>;
+    /** The finished file. */
+    done: Promise<string>;
+}
+
+/** The cached file for a video, if it's fully downloaded. */
+function cachedFile(videoId: string): string | undefined {
+    const file = path.join(CACHE_DIR, `${videoId}.opus`);
+    try {
+        if (statSync(file).size > 0)
+            return file;
+        unlinkSync(file); // empty: download again
+    } catch {
+        // Not cached
+    }
+    return undefined;
+}
+
+/** Starts downloading a video into the cache, or joins the download already running. */
+function startDownload(url: string, videoId: string, urgent: boolean): Download {
+    const existing = activeDownloads.get(videoId);
+    if (existing) {
+        logger.info(`Download already in progress for: ${videoId}`);
+        return existing;
+    }
 
     const outputPath = path.join(CACHE_DIR, `${videoId}.opus`);
-    try {
-        if (existsSync(outputPath)) {
-            if (statSync(outputPath).size > 0) {
-                logger.info(`Using cached audio for video: ${videoId}`);
-                return outputPath;
-            }
-            unlinkSync(outputPath);
-        }
-    } catch {
-        // Deleted between check and stat: download again
-    }
+    const events = new EventEmitter();
+    events.setMaxListeners(0); // one listener per reader following it
+    let markStarted = (): void => undefined;
+    let failStart = (_error: Error): void => undefined;
+    const started = new Promise<void>((resolve, reject) => {
+        markStarted = resolve;
+        failStart = reject;
+    });
+    started.catch(() => undefined); // nobody may be waiting on it
 
-    const pending = activeDownloads.get(videoId);
-    if (pending) {
-        logger.info(`Download already in progress for: ${videoId}`);
-        return pending;
-    }
-
-    const download = withDownloadSlot(() => runDownload(url, videoId, outputPath))
+    const download: Download = {
+        path: `${outputPath}.part`,
+        finished: false,
+        events,
+        started,
+        done: Promise.resolve(''),
+    };
+    download.done = withDownloadSlot(() => runDownload(url, videoId, outputPath, download, markStarted), urgent)
+        .then((file) => {
+            markStarted();
+            return file;
+        }, (error: Error) => {
+            download.error = error;
+            failStart(error);
+            events.emit('progress');
+            throw error;
+        })
         .finally(() => activeDownloads.delete(videoId));
+    // A listener following the download hears about failures through its stream
+    download.done.catch(() => undefined);
     activeDownloads.set(videoId, download);
     return download;
 }
 
-function runDownload(url: string, videoId: string, outputPath: string): Promise<string> {
+/**
+ * Runs yt-dlp with the audio sent to stdout and writes it to `<file>.part`, which is
+ * renamed when done so a partial download never looks finished. Readers following the
+ * download are told whenever more of it is on disk.
+ */
+function runDownload(url: string, videoId: string, outputPath: string, download: Download, onData: () => void): Promise<string> {
     logger.info(`Starting download for video: ${videoId}`);
+    const part = `${outputPath}.part`;
     return new Promise<string>((resolve, reject) => {
-        // yt-dlp writes to a .part file and renames it when done, so a partial download never looks finished
         const cookies = cookieArgs();
+        const out = createWriteStream(part);
         const ytdlp = spawn(ytDlpPath(), [
             ...cookies.args,
             '-f', 'bestaudio',
-            '-o', outputPath,
+            '-o', '-',
             '--no-warnings',
             '--no-playlist',
             '--retries', '10',
@@ -178,6 +229,70 @@ function runDownload(url: string, videoId: string, outputPath: string): Promise<
         ]);
 
         let stderr = '';
+        let bytes = 0;
+        let exitCode: number | null | undefined;
+        let written = false;
+        let settled = false;
+
+        const fail = (error: Error) => {
+            if (settled)
+                return;
+            settled = true;
+            cookies.cleanup();
+            try {
+                ytdlp.kill();
+            } catch {
+                // Already gone
+            }
+            out.destroy();
+            rmSync(part, { force: true });
+            reject(error);
+        };
+
+        // Done once yt-dlp has exited and everything it sent is on disk
+        const finishIfDone = () => {
+            if (settled || exitCode === undefined || !written)
+                return;
+            cookies.cleanup();
+            const succeeded = exitCode === 0 && bytes > 0;
+            checkYtDlpOutput(stderr, succeeded);
+            if (!succeeded) {
+                fail(new Error(`yt-dlp exited with code ${exitCode}: ${lastLine(stderr)}`));
+                return;
+            }
+            try {
+                renameSync(part, outputPath);
+            } catch (error) {
+                fail(error instanceof Error ? error : new Error(String(error)));
+                return;
+            }
+            settled = true;
+            // Set together with the rename, so a reader opening the file now finds it
+            download.path = outputPath;
+            download.finished = true;
+            download.events.emit('progress');
+            logger.info(`Download complete for video: ${videoId}`);
+            enforceCacheLimit(CACHE_MAX_BYTES, CACHE_DIR, outputPath);
+            resolve(outputPath);
+        };
+
+        ytdlp.stdout.on('data', (chunk: Buffer) => {
+            bytes += chunk.length;
+            const more = out.write(chunk, () => {
+                onData();
+                download.events.emit('progress');
+            });
+            if (!more)
+                ytdlp.stdout.pause();
+        });
+        out.on('drain', () => ytdlp.stdout.resume());
+        ytdlp.stdout.on('end', () => out.end());
+        out.on('finish', () => {
+            written = true;
+            finishIfDone();
+        });
+        out.on('error', fail);
+
         ytdlp.stderr.on('data', (data) => {
             const msg = data.toString();
             stderr += msg;
@@ -186,22 +301,13 @@ function runDownload(url: string, videoId: string, outputPath: string): Promise<
         });
 
         ytdlp.on('error', (error) => {
-            cookies.cleanup();
             logger.error(`yt-dlp download error: ${error.message}`);
-            reject(error);
+            fail(error);
         });
 
         ytdlp.on('close', (code) => {
-            cookies.cleanup();
-            const succeeded = code === 0 && existsSync(outputPath);
-            checkYtDlpOutput(stderr, succeeded);
-            if (succeeded) {
-                logger.info(`Download complete for video: ${videoId}`);
-                enforceCacheLimit(CACHE_MAX_BYTES, CACHE_DIR, outputPath);
-                resolve(outputPath);
-            } else {
-                reject(new Error(`yt-dlp exited with code ${code}: ${lastLine(stderr)}`));
-            }
+            exitCode = code;
+            finishIfDone();
         });
     });
 }
@@ -211,11 +317,45 @@ function lastLine(output: string): string {
     return output.trim().split('\n').pop()?.trim() ?? '';
 }
 
-/** The cached audio file for a video, downloading it first if needed. */
-export async function getAudioFile(url: string): Promise<string> {
-    const file = await downloadAudio(url);
-    markUsed(file);
-    return file;
+/**
+ * Downloads a video's audio into the cache (once) and returns the file path.
+ * The file keeps YouTube's own format; ffmpeg decodes it during playback.
+ */
+export async function downloadAudio(url: string): Promise<string> {
+    const videoId = extractVideoId(url);
+    if (!videoId)
+        throw new Error(`Invalid YouTube URL: ${url}`);
+    const cached = cachedFile(videoId);
+    if (cached) {
+        logger.info(`Using cached audio for video: ${videoId}`);
+        return cached;
+    }
+    return startDownload(url, videoId, false).done;
+}
+
+/**
+ * The audio for a video, ready to play: the cached file, or (while it's still
+ * downloading) a stream that follows the download, so playback starts as soon as
+ * the first audio arrives instead of after the whole file.
+ */
+export async function getAudioSource(url: string): Promise<{ file: string } | { stream: Readable }> {
+    const videoId = extractVideoId(url);
+    if (!videoId)
+        throw new Error(`Invalid YouTube URL: ${url}`);
+    const cached = cachedFile(videoId);
+    if (cached) {
+        markUsed(cached);
+        return { file: cached };
+    }
+
+    // Played now, so it goes ahead of prefetches waiting for a download slot
+    const download = startDownload(url, videoId, true);
+    await download.started;
+    if (download.finished) {
+        markUsed(download.path);
+        return { file: download.path };
+    }
+    return { stream: new GrowingFileReader(download) };
 }
 
 /** Downloads a track ahead of time, so it starts without a wait when played. */
@@ -266,7 +406,7 @@ export function clearAllCache(): void {
 
 export default {
     getVideoInfo,
-    getAudioFile,
+    getAudioSource,
     downloadAudio,
     extractVideoId,
     clearCache,

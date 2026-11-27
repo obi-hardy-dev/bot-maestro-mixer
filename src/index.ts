@@ -37,9 +37,9 @@ const client = new Client({
     ] });
 
 let ownerId = process.env.OWNER_ID?.trim() || undefined;
-if (ownerId && !/^\d{17,20}$/.test(ownerId)) {
+if (ownerId && !/^\d{17,20}$/.test(ownerId))
     logger.warn(`OWNER_ID "${ownerId}" isn't a Discord user ID (a long number; Developer Mode > Copy User ID). Owner commands are off.`);
-}
+
 
 const COOKIE_ALERT = [
     '**YouTube is rejecting Maestro’s cookies**, so new tracks can’t be downloaded (already cached ones still play).',

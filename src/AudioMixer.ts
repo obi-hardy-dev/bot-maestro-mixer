@@ -2,7 +2,7 @@ import { AudioPlayerStatus, createAudioPlayer, createAudioResource, StreamType, 
 import { Readable, Transform, TransformCallback } from 'stream';
 import { spawn, ChildProcess } from 'child_process';
 import EventEmitter from 'events';
-import { getAudioFile, isYouTubeUrl } from './utils/youtube';
+import { getAudioSource, isYouTubeUrl } from './utils/youtube';
 import logger from './utils/logger';
 import { FFMPEG_PATH } from './utils/ffmpeg';
 import { isUploadUrl, soundLibrary } from './SoundLibrary';
@@ -12,7 +12,8 @@ type AudioSource = { file: string } | { stream: Readable };
 
 /**
  * Finds the audio for a URL:
- * - uploaded files and YouTube videos (downloaded once into the cache) are local files;
+ * - uploaded files and cached YouTube videos are local files;
+ * - a YouTube video still downloading is a stream that follows the download;
  * - other URLs (direct mp3/wav links) are fetched as a stream.
  */
 async function fetchAudioSource(url: string): Promise<AudioSource> {
@@ -24,7 +25,7 @@ async function fetchAudioSource(url: string): Promise<AudioSource> {
     }
 
     if (isYouTubeUrl(url))
-        return { file: await getAudioFile(url) };
+        return getAudioSource(url);
 
     logger.info(`Fetching direct audio URL: ${url}`);
     const response = await fetch(url);
@@ -636,8 +637,11 @@ class DynamicAudioMixer extends EventEmitter {
                 logger.debug(`FFmpeg exited for ${id} with code ${code}, signal ${signal}`);
                 if (this.ffmpegProcesses.get(id) === ffmpeg)
                     this.ffmpegProcesses.delete(id);
-                if ('stream' in source)
+                // Stopped or done: stop reading (and with it, following a download or a fetch)
+                if ('stream' in source) {
                     source.stream.unpipe(ffmpeg.stdin);
+                    source.stream.destroy();
+                }
             });
             ffmpeg.stderr.on('data', (data) => {
                 const msg = data.toString().trim();
@@ -659,6 +663,8 @@ class DynamicAudioMixer extends EventEmitter {
                 stream.on('error', (error) => {
                     logger.error(`Stream error for ${id}: ${error.message}`);
                     stream.unpipe(ffmpeg.stdin);
+                    // Play what arrived, then end normally instead of hanging
+                    ffmpeg.stdin.end();
                 });
                 stream.pipe(ffmpeg.stdin);
             }
