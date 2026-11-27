@@ -1,7 +1,51 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { cookieArgs } from '../src/utils/ytdlp';
+import { checkYtDlpOutput, COOKIE_ALERT_INTERVAL_MS, cookieArgs, onCookieProblem } from '../src/utils/ytdlp';
+
+describe('checkYtDlpOutput', () => {
+    const REJECTED = 'ERROR: [youtube] abc: Sign in to confirm you’re not a bot. This helps protect our community.';
+    const ROTATED = 'WARNING: [youtube] The provided YouTube account cookies are no longer valid.';
+    let alerts: number;
+
+    beforeEach(() => {
+        alerts = 0;
+        onCookieProblem(() => alerts++);
+        checkYtDlpOutput('', true); // reset
+    });
+
+    afterAll(() => onCookieProblem(undefined));
+
+    it('alerts when YouTube rejects the cookies', () => {
+        checkYtDlpOutput(REJECTED, false, 0);
+        expect(alerts).toBe(1);
+    });
+
+    it('alerts on rotated cookies too', () => {
+        checkYtDlpOutput(ROTATED, false, 0);
+        expect(alerts).toBe(1);
+    });
+
+    it('ignores unrelated failures', () => {
+        checkYtDlpOutput('ERROR: [youtube] abc: Video unavailable', false, 0);
+        expect(alerts).toBe(0);
+    });
+
+    it('repeats at most once per interval while broken', () => {
+        checkYtDlpOutput(REJECTED, false, 0);
+        checkYtDlpOutput(REJECTED, false, 1000);
+        expect(alerts).toBe(1);
+        checkYtDlpOutput(REJECTED, false, COOKIE_ALERT_INTERVAL_MS);
+        expect(alerts).toBe(2);
+    });
+
+    it('alerts again right away after a success in between', () => {
+        checkYtDlpOutput(REJECTED, false, 0);
+        checkYtDlpOutput('', true, 1000);
+        checkYtDlpOutput(REJECTED, false, 2000);
+        expect(alerts).toBe(2);
+    });
+});
 
 describe('cookieArgs', () => {
     let dir: string;

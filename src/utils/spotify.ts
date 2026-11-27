@@ -1,7 +1,7 @@
 import spotifyUrlInfo from 'spotify-url-info';
 import { spawn } from 'child_process';
 import logger from './logger';
-import { cookieArgs, ytDlpPath } from './ytdlp';
+import { checkYtDlpOutput, cookieArgs, ytDlpPath } from './ytdlp';
 
 // Initialize spotify-url-info with fetch
 const { getPreview } = spotifyUrlInfo(fetch);
@@ -105,6 +105,7 @@ export async function listYouTubeEntries(target: string): Promise<YouTubeSearchR
 
         ytdlp.on('close', (code) => {
             cookies.cleanup();
+            checkYtDlpOutput(stderr, code === 0);
             if (code !== 0) {
                 logger.error(`yt-dlp listing failed: ${stderr}`);
                 resolve([]);

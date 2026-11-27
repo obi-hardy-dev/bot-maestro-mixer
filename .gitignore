@@ -27,3 +27,4 @@ deploy/.env
 deploy/bot.env
 deploy/web.env
 deploy/secrets/
+deploy/server.local

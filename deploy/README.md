@@ -137,18 +137,35 @@ In each Discord server, type `!maestroupdate` once.
 
 ### Updating to new code
 
-**(Windows)** make new bundles and `scp` them up as in step 5, then on the server:
-```bash
-cd ~/maestro/Maestro && git pull ~/maestro.bundle feature/deploy-prep
-cd ~/maestro/maestro-web && git pull ~/maestro-web.bundle feature/deploy-prep
-cd ~/maestro/Maestro/deploy && docker compose up -d --build
+Commit your changes, then **(Windows)** from the Maestro folder:
+```powershell
+.\deploy\deploy.ps1 -Server root@SERVER_IP   # the first time; the server is remembered
+.\deploy\deploy.ps1                          # after that
+.\deploy\deploy.ps1 -Only bot                # just the bot (or -Only web)
+.\deploy\deploy.ps1 -Branch master           # a different branch
 ```
+It bundles the branch from both repos, copies them up, rebuilds one service at a time,
+clears build leftovers, and waits until everything is healthy (or shows the logs if not).
+Only committed code is deployed.
+
+If Windows refuses to run scripts, allow your own once:
+`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 
 ### When YouTube downloads start failing
 
-yt-dlp updates itself each time the bot starts, so first try `docker compose restart bot`.
-If YouTube asks to "confirm you're not a bot" again, the cookies have expired: export
-fresh ones (step 2), replace `secrets/cookies.txt`, and restart the bot.
+The bot DMs you when YouTube starts rejecting its cookies (then at most every 6 hours
+until it's fixed). To fix it:
+
+1. **(Windows)** Export fresh cookies as in step 2, point 1.
+2. **(Windows)** From the Maestro folder:
+   ```powershell
+   .\deploy\cookies.ps1
+   ```
+   It takes the newest `*cookies*.txt` from Downloads, swaps it in on the server (no
+   restart needed), checks that YouTube accepts it, and deletes the local copy.
+
+If downloads fail without that DM, yt-dlp may be out of date: it updates itself each
+time the bot starts, so try `docker compose restart bot`.
 
 ### Switching back to running the bot on your PC
 

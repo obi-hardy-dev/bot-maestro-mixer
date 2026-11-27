@@ -17,7 +17,7 @@ import { startApiServer } from './api/server';
 import { handleSoundboardButton, SOUNDBOARD_PREFIX, SoundboardTracker } from './Soundboard';
 import { blockedGuilds, handleOwnerCommand } from './OwnerCommands';
 import { soundLibrary } from './SoundLibrary';
-import { updateYtDlp } from './utils/ytdlp';
+import { onCookieProblem, updateYtDlp } from './utils/ytdlp';
 
 // How often uploads that nothing uses any more are deleted
 const UPLOAD_SWEEP_MS = 60 * 60 * 1000;
@@ -37,6 +37,12 @@ const client = new Client({
     ] });
 
 let ownerId = process.env.OWNER_ID;
+
+const COOKIE_ALERT = [
+    '**YouTube is rejecting Maestro’s cookies**, so new tracks can’t be downloaded (already cached ones still play).',
+    'Export fresh cookies from the throwaway account (deploy/README.md, step 2), then on your PC run:',
+    '```powershell\n.\\deploy\\cookies.ps1\n```',
+].join('\n');
 
 /** Leaves the server if it's on the BLOCKED_GUILDS list. Returns whether it left. */
 async function leaveIfBlocked(guild: Guild): Promise<boolean> {
@@ -68,6 +74,12 @@ client.once('clientReady', async () => {
         const owner = app?.owner;
         ownerId = owner && 'ownerId' in owner ? owner.ownerId ?? undefined : owner?.id;
     }
+
+    onCookieProblem(() => {
+        if (ownerId)
+            client.users.send(ownerId, COOKIE_ALERT)
+                .catch(error => logger.warn(`Couldn't DM the owner about the cookies: ${error.message}`));
+    });
 
     sweepUploads();
     setInterval(sweepUploads, UPLOAD_SWEEP_MS).unref();

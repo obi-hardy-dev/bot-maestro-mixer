@@ -63,3 +63,35 @@ export function updateYtDlp(): void {
             logger.warn(`yt-dlp update failed (code ${code}): ${summary}`);
     });
 }
+
+/** yt-dlp's wording when YouTube refuses the cookies or wants a signed-in session. */
+const COOKIE_PROBLEM = /cookies are no longer valid|Sign in to confirm you.re not a bot/i;
+/** While the cookies stay broken, the owner is reminded at most this often. */
+export const COOKIE_ALERT_INTERVAL_MS = 6 * 60 * 60 * 1000;
+
+let cookieProblemListener: (() => void) | undefined;
+let lastCookieAlert: number | undefined;
+
+/** Called when YouTube starts rejecting the cookies (e.g. to DM the owner). */
+export function onCookieProblem(listener: (() => void) | undefined): void {
+    cookieProblemListener = listener;
+}
+
+/**
+ * Looks at the output of a yt-dlp run for signs that the cookies stopped working.
+ * The first failure alerts right away, repeats at most every COOKIE_ALERT_INTERVAL_MS,
+ * and a successful run resets it so the next breakage alerts immediately.
+ */
+export function checkYtDlpOutput(output: string, succeeded: boolean, now = Date.now()): void {
+    if (succeeded) {
+        lastCookieAlert = undefined;
+        return;
+    }
+    if (!COOKIE_PROBLEM.test(output))
+        return;
+    logger.warn('YouTube rejected the request: the cookies have expired or are missing (see deploy/README.md)');
+    if (lastCookieAlert !== undefined && now - lastCookieAlert < COOKIE_ALERT_INTERVAL_MS)
+        return;
+    lastCookieAlert = now;
+    cookieProblemListener?.();
+}

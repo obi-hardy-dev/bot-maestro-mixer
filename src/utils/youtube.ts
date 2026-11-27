@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readdirSync, rmSync, statSync, unlinkSync, utime
 import path from 'path';
 import logger from './logger';
 import { paths } from './paths';
-import { cookieArgs, ytDlpPath } from './ytdlp';
+import { checkYtDlpOutput, cookieArgs, ytDlpPath } from './ytdlp';
 
 export interface VideoInfo {
     title: string;
@@ -69,6 +69,9 @@ export async function getVideoInfo(url: string): Promise<VideoInfo> {
         noWarnings: true,
         preferFreeFormats: true,
         ...(cookies.cookiesFile ? { cookies: cookies.cookiesFile } : {}),
+    }).catch((error: { stderr?: string, message?: string }) => {
+        checkYtDlpOutput(String(error?.stderr ?? error?.message ?? ''), false);
+        throw error;
     }).finally(cookies.cleanup) as { title?: string, duration?: number };
 
     return {
@@ -174,10 +177,12 @@ function runDownload(url: string, videoId: string, outputPath: string): Promise<
             url,
         ]);
 
+        let stderr = '';
         ytdlp.stderr.on('data', (data) => {
-            const msg = data.toString().trim();
-            if (msg)
-                logger.debug(`yt-dlp download: ${msg}`);
+            const msg = data.toString();
+            stderr += msg;
+            if (msg.trim())
+                logger.debug(`yt-dlp download: ${msg.trim()}`);
         });
 
         ytdlp.on('error', (error) => {
@@ -188,15 +193,22 @@ function runDownload(url: string, videoId: string, outputPath: string): Promise<
 
         ytdlp.on('close', (code) => {
             cookies.cleanup();
-            if (code === 0 && existsSync(outputPath)) {
+            const succeeded = code === 0 && existsSync(outputPath);
+            checkYtDlpOutput(stderr, succeeded);
+            if (succeeded) {
                 logger.info(`Download complete for video: ${videoId}`);
                 enforceCacheLimit(CACHE_MAX_BYTES, CACHE_DIR, outputPath);
                 resolve(outputPath);
             } else {
-                reject(new Error(`yt-dlp exited with code ${code}`));
+                reject(new Error(`yt-dlp exited with code ${code}: ${lastLine(stderr)}`));
             }
         });
     });
+}
+
+/** The last non-empty line of yt-dlp's output, usually the actual error. */
+function lastLine(output: string): string {
+    return output.trim().split('\n').pop()?.trim() ?? '';
 }
 
 /** The cached audio file for a video, downloading it first if needed. */
