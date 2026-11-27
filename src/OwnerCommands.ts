@@ -1,3 +1,4 @@
+import { statSync } from 'fs';
 import ConnectionManager from './ConnectionManager';
 import SoundLibrary, { isUploadUrl, UPLOAD_QUOTA_MB } from './SoundLibrary';
 
@@ -11,6 +12,8 @@ export interface OwnerContext {
     guilds: Map<string, { name: string, memberCount: number }>;
     manager: ConnectionManager;
     library: SoundLibrary;
+    /** The server the command was typed in, if any. */
+    currentGuildId?: string;
 }
 
 const MB = 1024 * 1024;
@@ -23,6 +26,15 @@ export const OWNER_HELP = [
     '`!maestro remove-upload <upload:…>`: delete one uploaded file (takedowns)',
     '`!maestro purge-uploads <serverId>`: delete all of a server\'s uploads',
 ].join('\n');
+
+/** A file's size for display, or "missing". */
+function fileSize(file: string | undefined): string {
+    try {
+        return file ? mb(statSync(file).size) : 'missing';
+    } catch {
+        return 'missing';
+    }
+}
 
 /** Removes effects that use `matches` from a server's current effect list; returns how many. */
 function dropEffects(context: OwnerContext, guildId: string, matches: (url: string) => boolean): number {
@@ -55,12 +67,13 @@ export function handleOwnerCommand(content: string, context: OwnerContext): stri
             return lines.length ? `Maestro is in ${lines.length} server(s):\n${lines.join('\n')}` : 'Maestro isn\'t in any servers.';
         }
         case 'uploads': {
-            if (!arg)
+            const guildId = arg ?? context.currentGuildId;
+            if (!guildId)
                 return 'Usage: `!maestro uploads <serverId>`';
-            const used = context.library.usage(arg);
-            const effects = context.manager.voiceConnections.get(arg)?.effectPlayer.effects.filter(e => isUploadUrl(e.url)) ?? [];
-            const list = effects.map(e => `• ${e.name}: \`${e.url}\``).join('\n');
-            return `Uploads for \`${arg}\`: ${mb(used)} of ${UPLOAD_QUOTA_MB} MB.${list ? `\nEffects using them:\n${list}` : ''}`;
+            const used = context.library.usage(guildId);
+            const effects = context.manager.voiceConnections.get(guildId)?.effectPlayer.effects.filter(e => isUploadUrl(e.url)) ?? [];
+            const list = effects.map(e => `• ${e.name}: ${fileSize(context.library.resolve(e.url))} \`${e.url}\``).join('\n');
+            return `Uploads for \`${guildId}\`: ${mb(used)} of ${UPLOAD_QUOTA_MB} MB.${list ? `\nEffects using them:\n${list}` : ''}`;
         }
         case 'remove-upload': {
             if (!arg || !isUploadUrl(arg))

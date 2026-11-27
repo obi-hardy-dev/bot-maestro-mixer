@@ -269,6 +269,7 @@ client.on('messageCreate', async (message: Message) => {
             guilds: new Map(client.guilds.cache.map(g => [g.id, { name: g.name, memberCount: g.memberCount }])),
             manager: connectionManagerInstance,
             library: soundLibrary,
+            currentGuildId: message.guildId ?? undefined,
         });
         if (reply) {
             await message.channel.send(reply);

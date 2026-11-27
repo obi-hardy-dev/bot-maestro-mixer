@@ -168,6 +168,16 @@ describe('owner commands', () => {
         expect(handleOwnerCommand(`!maestro remove-upload ${url}`, context)).toBe('No such upload.');
     });
 
+    it('lists uploads with sizes, defaulting to the current server', async () => {
+        const url = await context.library.save(GUILD, wav());
+        context.manager.getGuild({ id: GUILD } as Parameters<ConnectionManager['getGuild']>[0]).effectPlayer.add(url, 'song');
+
+        const reply = handleOwnerCommand('!maestro uploads', { ...context, currentGuildId: GUILD });
+        expect(reply).toContain(`Uploads for \`${GUILD}\``);
+        expect(reply).toMatch(/• song: \d+\.\d MB `upload:/);
+        expect(handleOwnerCommand('!maestro uploads', context)).toContain('Usage');
+    });
+
     it('purges a server\'s uploads', async () => {
         await context.library.save(GUILD, wav());
         expect(handleOwnerCommand(`!maestro purge-uploads ${GUILD}`, context)).toContain('Removed 1 file(s)');
