@@ -29,6 +29,16 @@ if [ "$only" != web ]; then update_repo Maestro ~/maestro.bundle; fi
 if [ "$only" != bot ]; then update_repo maestro-web ~/maestro-web.bundle; fi
 
 cd "$root/Maestro/deploy"
+
+# New settings, if deploy.ps1 sent them; "up -d" below recreates whatever they affect
+for name in bot web; do
+    if [ -f ~/maestro-$name.env ]; then
+        install -m 600 ~/maestro-$name.env "$name.env"
+        rm -f ~/maestro-$name.env
+        echo "Updated $name.env"
+    fi
+done
+
 # One at a time: building both at once can run a 1 GB server out of memory
 for service in "${services[@]}"; do
     echo "Building $service..."

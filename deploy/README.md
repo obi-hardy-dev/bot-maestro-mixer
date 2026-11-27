@@ -148,6 +148,12 @@ It bundles the branch from both repos, copies them up, rebuilds one service at a
 clears build leftovers, and waits until everything is healthy (or shows the logs if not).
 Only committed code is deployed.
 
+It also sends your settings: `Maestro\prod.env` becomes the server's `bot.env` and
+`maestro-web\prod.env` its `web.env` (both gitignored). They're checked first: required
+values present, `BOT_API_SECRET` the same in both, `OWNER_ID` a real user ID. Your local
+files win, so make setting changes there rather than on the server. To leave the
+server's settings alone: `.\deploy\deploy.ps1 -SkipEnv`.
+
 If Windows refuses to run scripts, allow your own once:
 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 
