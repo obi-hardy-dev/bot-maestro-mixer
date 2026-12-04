@@ -1,4 +1,4 @@
-import { extractVideoId, isYouTubeUrl } from '../src/utils/youtube';
+import { cleanYouTubeUrl, extractVideoId, isYouTubeUrl } from '../src/utils/youtube';
 
 describe('YouTube Utility - extractVideoId', () => {
     describe('valid URL formats', () => {
@@ -80,5 +80,22 @@ describe('YouTube Utility - isYouTubeUrl', () => {
         expect(isYouTubeUrl('https://google.com')).toBe(false);
         expect(isYouTubeUrl('https://example.com/video.mp3')).toBe(false);
         expect(isYouTubeUrl('')).toBe(false);
+    });
+});
+
+describe('YouTube Utility - cleanYouTubeUrl', () => {
+    const CLEAN = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
+
+    it('drops a Mix, share or playlist-position extras', () => {
+        expect(cleanYouTubeUrl('https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=RDdQw4w9WgXcQ&start_radio=1')).toBe(CLEAN);
+        expect(cleanYouTubeUrl('https://youtu.be/dQw4w9WgXcQ?si=abc123')).toBe(CLEAN);
+        expect(cleanYouTubeUrl('https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PLtest&index=3')).toBe(CLEAN);
+    });
+
+    it('leaves playlist pages and other links alone', () => {
+        const playlist = 'https://www.youtube.com/playlist?list=PLabc_123-x';
+        expect(cleanYouTubeUrl(playlist)).toBe(playlist);
+        expect(cleanYouTubeUrl('https://open.spotify.com/track/abc')).toBe('https://open.spotify.com/track/abc');
+        expect(cleanYouTubeUrl('https://example.com/song.mp3')).toBe('https://example.com/song.mp3');
     });
 });

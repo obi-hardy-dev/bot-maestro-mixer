@@ -61,6 +61,16 @@ describe('MusicPlayer', () => {
             expect(musicPlayer.length).toBe(3);
             expect(musicPlayer.tracks.length).toBe(3);
         });
+
+        it('stores a YouTube Mix link as just the video', () => {
+            musicPlayer.add(createTrack('https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=RDdQw4w9WgXcQ&start_radio=1', 'Mix'));
+            musicPlayer.addFromUrl('https://youtu.be/dQw4w9WgXcQ?si=share', 'Shared');
+
+            expect(musicPlayer.tracks.map(t => t.url)).toEqual([
+                'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+                'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+            ]);
+        });
     });
 
     describe('next - empty queue handling', () => {

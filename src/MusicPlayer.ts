@@ -2,6 +2,7 @@ import DynamicAudioMixer, { FADE_MS } from './AudioMixer';
 import { Track } from './Track';
 import logger from './utils/logger';
 import { getVideoInfo, isYouTubeUrl, prefetchAudio } from './utils/youtube';
+import { cleanYouTubeUrl } from './utils/youtubeUrl';
 import { searchYouTube } from './utils/spotify';
 import { MusicPlayerState } from './types/api';
 import EventEmitter from 'events';
@@ -144,6 +145,8 @@ export class MusicPlayer extends EventEmitter {
 
     add(track: Track): void {
         this.length++;
+        if (track.url)
+            track.url = cleanYouTubeUrl(track.url);
 
         if (!track.name && track.url)
             this.setInfoFromUrl(track.url, (title) => {
@@ -209,6 +212,7 @@ export class MusicPlayer extends EventEmitter {
     }
 
     addFromUrl(url: string, name?: string): void {
+        url = cleanYouTubeUrl(url);
         const track: Track = {
             url: url,
             trackName: name || 'Loading...',
