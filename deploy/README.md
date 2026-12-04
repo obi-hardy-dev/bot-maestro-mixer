@@ -174,10 +174,19 @@ screen, so the browser's window is shown in your own browser over an SSH tunnel:
    .\deploy\browser-signin.ps1
    ```
    `http://localhost:6080` opens with the server's Chromium in it. Sign in to the
-   **throwaway** Google account (Google may ask for a phone or recovery check, since the
-   sign-in comes from a server), check YouTube shows the account, then close that
+   **throwaway** Google account, check YouTube shows the account, then close that
    Chromium window with its X (top right). The script exports the cookies and checks
    YouTube accepts them.
+
+   **If Google asks for a phone number** (common when signing in from a server), close
+   the window and sign in from your PC instead. Start Docker Desktop, then:
+   ```powershell
+   .\deploy\browser-signin.ps1 -Local
+   ```
+   The same browser runs in Docker on your PC, so Google sees your home connection. After
+   you close its window, the signed-in profile (without caches) is copied to the server,
+   which opens YouTube with it and exports the cookies. The local copy is deleted. If the
+   server then logs "NOT SIGNED IN", Google ended the session when it moved.
 
 Check on it with `docker compose logs browser`: each refresh logs "Exported fresh
 cookies", or "NOT SIGNED IN" when it needs you. The tunnel and port 6080 exist only

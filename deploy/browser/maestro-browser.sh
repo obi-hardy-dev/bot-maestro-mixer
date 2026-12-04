@@ -10,6 +10,7 @@
 #   loop     (default) refresh now, then every REFRESH_HOURS
 #   refresh  one refresh and export
 #   signin   show the browser on port 6080 (noVNC) to sign in; exports when you close it
+#   import   replace the profile with /import/profile.tgz (signed in on your PC), then refresh
 set -euo pipefail
 
 PROFILE=/profile
@@ -64,7 +65,8 @@ chromium_args=(
     --window-size=1280,800
 )
 
-signed_in_before() { [ -f "$PROFILE/Default/Cookies" ]; }
+# Newer Chromium keeps cookies in Default/Network/, older in Default/
+signed_in_before() { [ -f "$PROFILE/Default/Network/Cookies" ] || [ -f "$PROFILE/Default/Cookies" ]; }
 
 # Writes the profile's cookies to $OUT. Only replaces the file when the export has a
 # signed-in YouTube session, so a signed-out browser doesn't wipe a working file.
@@ -93,18 +95,41 @@ refresh() {
         return 1
     fi
     lock_profile
+    visit_and_export
+}
+
+# Replaces the profile with one signed in elsewhere (browser-signin.ps1 -Local), then
+# refreshes, which shows straight away whether the session works from this server.
+import_profile() {
+    local archive=/import/profile.tgz
+    if [ ! -s "$archive" ]; then
+        log "No profile to import at $archive"
+        return 1
+    fi
+    lock_profile
+    find "$PROFILE" -mindepth 1 -maxdepth 1 ! -name .maestro.lock -exec rm -rf {} +
+    tar xzf "$archive" -C "$PROFILE"
+    rm -f "$PROFILE"/Singleton*
+    log "Imported the profile"
+    visit_and_export
+}
+
+# Expects the profile lock to be held
+visit_and_export() {
     start_display
     log "Opening YouTube for ${VISIT_SECONDS}s"
     chromium "${chromium_args[@]}" https://www.youtube.com/ > /dev/null 2>&1 &
     local pid=$!
     sleep "$VISIT_SECONDS"
-    # SIGTERM makes Chromium shut down cleanly and write its cookies to disk
-    kill -TERM "$pid" 2> /dev/null || true
-    for _ in $(seq 30); do
-        kill -0 "$pid" 2> /dev/null || break
-        sleep 1
+    # SIGINT, not SIGTERM: Chromium treats SIGTERM as the session ending and skips saving
+    # cookies changed since its last 30-second save (tested); SIGINT saves them first.
+    kill -INT "$pid" 2> /dev/null || true
+    # Wait for all of Chromium's processes, since a helper process writes the cookies
+    for _ in $(seq 60); do
+        pgrep -x chromium > /dev/null || break
+        sleep 0.5
     done
-    pkill -KILL -f -- "--user-data-dir=$PROFILE" 2> /dev/null || true
+    pkill -KILL -x chromium 2> /dev/null || true
     wait "$pid" 2> /dev/null || true
     stop_display
     local status=0
@@ -118,7 +143,7 @@ signin() {
     start_display
     x11vnc -display :99 -localhost -forever -shared -nopw -quiet > /dev/null 2>&1 &
     websockify --web /usr/share/novnc 6080 localhost:5900 > /dev/null 2>&1 &
-    log "Browser ready: open http://localhost:6080/vnc.html?autoconnect=1&resize=remote on your PC"
+    log "Browser ready on port 6080: open the localhost page browser-signin.ps1 showed (it opens by itself)"
     log "Sign in to the throwaway Google account, check YouTube shows it signed in, then close the browser window (X, top right)"
     # Runs until you close the window
     chromium "${chromium_args[@]}" \
@@ -137,6 +162,9 @@ case "${1:-loop}" in
     signin)
         signin
         ;;
+    import)
+        import_profile
+        ;;
     loop)
         log "Refreshing cookies every ${REFRESH_HOURS}h"
         while true; do
@@ -145,7 +173,7 @@ case "${1:-loop}" in
         done
         ;;
     *)
-        echo "Usage: maestro-browser [loop|refresh|signin]"
+        echo "Usage: maestro-browser [loop|refresh|signin|import]"
         exit 2
         ;;
 esac
