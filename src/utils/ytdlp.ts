@@ -1,5 +1,5 @@
 import { spawn } from 'child_process';
-import { copyFileSync, existsSync, mkdtempSync, rmSync, statSync } from 'fs';
+import { copyFileSync, existsSync, mkdtempSync, rmSync } from 'fs';
 import os from 'os';
 import path from 'path';
 import logger from './logger';
@@ -15,21 +15,18 @@ export const ytDlpPath = (): string => path.join(
 
 /**
  * YouTube cookies for servers whose IP YouTube asks to "confirm you're not a bot".
- * YTDLP_COOKIES is the path to a Netscape cookies.txt from a logged-in (throwaway)
- * account, or several comma-separated paths: each run uses the newest one that exists
- * (e.g. the browser service's automatic export and a manually uploaded file).
- * Each yt-dlp run gets its own copy, because yt-dlp writes cookies back when it exits
- * and parallel runs would otherwise clash.
+ * YTDLP_COOKIES is the path to a Netscape cookies.txt exported from a logged-in
+ * (throwaway) account. Each yt-dlp run gets its own copy, because yt-dlp writes
+ * cookies back when it exits and parallel runs would otherwise clash.
  *
  * Returns the extra arguments and a cleanup function to call when the run ends.
  */
 export function cookieArgs(): { args: string[], cookiesFile?: string, cleanup: () => void } {
-    const sources = (process.env.YTDLP_COOKIES ?? '').split(',').map(entry => entry.trim()).filter(Boolean);
-    if (sources.length === 0)
+    const source = process.env.YTDLP_COOKIES;
+    if (!source)
         return { args: [], cleanup: () => undefined };
-    const source = newestFile(sources);
-    if (!source) {
-        logger.warn(`YTDLP_COOKIES is set but none of ${sources.join(', ')} exist; continuing without cookies`);
+    if (!existsSync(source)) {
+        logger.warn(`YTDLP_COOKIES is set but ${source} doesn't exist; continuing without cookies`);
         return { args: [], cleanup: () => undefined };
     }
     const dir = mkdtempSync(path.join(os.tmpdir(), 'maestro-cookies-'));
@@ -40,19 +37,6 @@ export function cookieArgs(): { args: string[], cookiesFile?: string, cleanup: (
         cookiesFile: copy,
         cleanup: () => rmSync(dir, { recursive: true, force: true }),
     };
-}
-
-/** The most recently modified of the files that exist, if any. */
-function newestFile(paths: string[]): string | undefined {
-    let newest: { file: string, modified: number } | undefined;
-    for (const file of paths) {
-        if (!existsSync(file))
-            continue;
-        const modified = statSync(file).mtimeMs;
-        if (!newest || modified > newest.modified)
-            newest = { file, modified };
-    }
-    return newest?.file;
 }
 
 /**

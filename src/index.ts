@@ -43,9 +43,8 @@ if (ownerId && !/^\d{17,20}$/.test(ownerId))
 
 const COOKIE_ALERT = [
     '**YouTube is rejecting Maestro’s cookies**, so new tracks can’t be downloaded (already cached ones still play).',
-    'The server’s browser has probably been signed out of the throwaway account. Sign it back in from your PC:',
-    '```powershell\n.\\deploy\\browser-signin.ps1\n```',
-    'Fallback: export cookies by hand (deploy/README.md, step 2) and run `.\\deploy\\cookies.ps1`.',
+    'Export fresh cookies from the throwaway account (deploy/README.md, step 2), then on your PC run:',
+    '```powershell\n.\\deploy\\cookies.ps1\n```',
 ].join('\n');
 
 /** Leaves the server if it's on the BLOCKED_GUILDS list. Returns whether it left. */
