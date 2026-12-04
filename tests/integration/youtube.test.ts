@@ -50,6 +50,15 @@ describe('YouTube Utility - getVideoInfo', () => {
         expect(info.title).toBeTruthy();
     });
 
+    it('looks up only the video on a Mix link, quickly', async () => {
+        const started = Date.now();
+        const info = await getVideoInfo(`https://www.youtube.com/watch?v=${TEST_VIDEO_ID}&list=RD${TEST_VIDEO_ID}&start_radio=1`);
+
+        expect(info.videoId).toBe(TEST_VIDEO_ID);
+        expect(info.title).toBeTruthy();
+        expect(Date.now() - started).toBeLessThan(30000);
+    }, 60000);
+
     it('should throw error for invalid URL', async () => {
         await expect(getVideoInfo('https://google.com')).rejects.toThrow('Invalid YouTube URL');
     });

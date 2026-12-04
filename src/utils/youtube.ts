@@ -74,8 +74,11 @@ export async function getVideoInfo(url: string): Promise<VideoInfo> {
         throw new Error(`Invalid YouTube URL: ${url}`);
 
     const cookies = cookieArgs();
-    const info = await youtubedl(url, {
+    // Just this video: on a playlist or Mix link (&list=...) yt-dlp would otherwise
+    // fetch every entry, which for a Mix never finishes
+    const info = await youtubedl(`https://www.youtube.com/watch?v=${videoId}`, {
         dumpSingleJson: true,
+        noPlaylist: true,
         noCheckCertificates: true,
         noWarnings: true,
         preferFreeFormats: true,
