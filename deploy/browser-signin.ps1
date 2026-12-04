@@ -17,11 +17,14 @@ Needed once, and again only if Google signs the browser out (the bot DMs you).
 .EXAMPLE
 .\deploy\browser-signin.ps1
 .\deploy\browser-signin.ps1 -Local     # sign in on this PC (needs Docker Desktop running)
+.\deploy\browser-signin.ps1 -Local -SkipSignIn   # retry the upload without signing in again
 #>
 param(
     [string]$Server,
     # Sign in with Docker on this PC, then copy the profile to the server
     [switch]$Local,
+    # With -Local: upload the sign-in already on this PC instead of signing in again
+    [switch]$SkipSignIn,
     # Local port for the browser page, if 6080 is taken on your PC
     [int]$LocalPort = 6080
 )
@@ -75,15 +78,22 @@ if ($Local) {
         throw 'Docker is not running. Start Docker Desktop and run this again.'
     }
     $image = 'maestro-browser-signin'
-    # A fresh profile every time; removed at the end, since it holds a signed-in session
+    # The signed-in profile on this PC; deleted once the server has it
     $volume = 'maestro-browser-signin'
     $staging = Join-Path ([IO.Path]::GetTempPath()) 'maestro-browser-profile'
+    $retry = 'Your sign-in on this PC is kept: retry the upload with  .\deploy\browser-signin.ps1 -Local -SkipSignIn'
 
     Write-Host 'Building the browser (the first time takes a few minutes)...'
     Invoke-Checked 'Building the browser' { docker build -q -t $image (Join-Path $PSScriptRoot 'browser') | Out-Null }
-    Invoke-Quiet { docker volume rm -f $volume } | Out-Null
 
-    try {
+    if ($SkipSignIn) {
+        if ((Invoke-Quiet { docker volume inspect $volume }) -ne 0) {
+            throw 'There is no sign-in on this PC to upload. Run without -SkipSignIn.'
+        }
+        Write-Host 'Using the sign-in already on this PC.'
+    } else {
+        # Start from a fresh profile
+        Invoke-Quiet { docker volume rm -f $volume } | Out-Null
         Write-Host "It opens here when ready: $url" -ForegroundColor Cyan
         $opener = Start-PageOpener
         try {
@@ -96,14 +106,18 @@ if ($Local) {
             Write-SignInFailed
             exit 1
         }
+    }
 
-        # Pack the profile without caches (they're large and rebuilt anyway)
+    try {
+        # Pack only the profile proper (Default, where the sign-in lives) and Local State,
+        # without caches; Chromium downloads its other components again by itself
         Remove-Item -Recurse -Force $staging -ErrorAction SilentlyContinue
         New-Item -ItemType Directory -Force $staging | Out-Null
         Invoke-Checked 'Packing the profile' {
             docker run --rm -v "${volume}:/profile:ro" -v "${staging}:/out" --entrypoint tar $image `
-                czf /out/profile.tgz -C /profile `
-                --exclude=Singleton* --exclude=.maestro.lock --exclude=*Cache* --exclude=*/Service?Worker .
+                czf /out/profile.tgz -C /profile --wildcards-match-slash --ignore-case `
+                --exclude=*cache* --exclude=*/Service?Worker `
+                Default 'Local State'
         }
         $size = [math]::Round((Get-Item (Join-Path $staging 'profile.tgz')).Length / 1MB, 1)
         Write-Host "Copying the signed-in profile ($size MB) to $Server..."
@@ -113,11 +127,16 @@ if ($Local) {
         ssh $Server 'cd ~/maestro/Maestro/deploy && docker compose run --rm -v $HOME/maestro-profile.tgz:/import/profile.tgz:ro browser import; s=$?; rm -f ~/maestro-profile.tgz; exit $s'
         if ($LASTEXITCODE -ne 0) {
             Write-Host 'The server could not use the profile (see the [browser] lines above). If it says NOT SIGNED IN, Google ended the session when it moved to the server.' -ForegroundColor Red
+            Write-Host $retry -ForegroundColor Yellow
             exit 1
         }
+        # The server has it now
+        Invoke-Quiet { docker volume rm -f $volume } | Out-Null
+    } catch {
+        Write-Host $retry -ForegroundColor Yellow
+        throw
     } finally {
         Remove-Item -Recurse -Force $staging -ErrorAction SilentlyContinue
-        Invoke-Quiet { docker volume rm -f $volume } | Out-Null
     }
 } else {
     Write-Host "Starting the browser on $Server (the first run builds it, which takes a few minutes)..."
