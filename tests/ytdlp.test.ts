@@ -1,7 +1,70 @@
 import fs from 'fs';
+import net from 'net';
 import os from 'os';
 import path from 'path';
-import { checkYtDlpOutput, COOKIE_ALERT_INTERVAL_MS, cookieArgs, onCookieProblem } from '../src/utils/ytdlp';
+import { checkProxy, checkYtDlpOutput, COOKIE_ALERT_INTERVAL_MS, cookieArgs, onCookieProblem } from '../src/utils/ytdlp';
+
+describe('YTDLP_PROXY', () => {
+    let server: net.Server;
+    let port: number;
+    let dir: string;
+
+    beforeEach(async () => {
+        dir = fs.mkdtempSync(path.join(os.tmpdir(), 'maestro-proxy-'));
+        const cookies = path.join(dir, 'cookies.txt');
+        fs.writeFileSync(cookies, '# Netscape HTTP Cookie File\n');
+        process.env.YTDLP_COOKIES = cookies;
+        server = net.createServer(socket => socket.destroy());
+        await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+        port = (server.address() as net.AddressInfo).port;
+    });
+
+    afterEach(async () => {
+        delete process.env.YTDLP_PROXY;
+        delete process.env.YTDLP_COOKIES;
+        await checkProxy(); // reset to "down"
+        if (server.listening)
+            await new Promise(resolve => server.close(resolve));
+        fs.rmSync(dir, { recursive: true, force: true });
+    });
+
+    it('uses the proxy, and no cookies, while it answers', async () => {
+        process.env.YTDLP_PROXY = `socks5://127.0.0.1:${port}`;
+        expect(await checkProxy()).toBe(true);
+
+        const run = cookieArgs();
+        expect(run.args).toEqual(['--proxy', `socks5://127.0.0.1:${port}`]);
+        expect(run.proxy).toBe(`socks5://127.0.0.1:${port}`);
+        expect(run.cookiesFile).toBeUndefined();
+    });
+
+    it('falls back to cookies when the proxy is down', async () => {
+        process.env.YTDLP_PROXY = `socks5://127.0.0.1:${port}`;
+        expect(await checkProxy()).toBe(true);
+        await new Promise(resolve => server.close(resolve));
+        expect(await checkProxy()).toBe(false);
+
+        const run = cookieArgs();
+        expect(run.args[0]).toBe('--cookies');
+        expect(run.proxy).toBeUndefined();
+        run.cleanup();
+    });
+
+    it('uses cookies until the first check passes', () => {
+        process.env.YTDLP_PROXY = `socks5://127.0.0.1:${port}`;
+        const run = cookieArgs();
+        expect(run.args[0]).toBe('--cookies');
+        run.cleanup();
+    });
+
+    it('ignores a setting that is not a URL', async () => {
+        process.env.YTDLP_PROXY = 'not a url';
+        expect(await checkProxy()).toBe(false);
+        const run = cookieArgs();
+        expect(run.args[0]).toBe('--cookies');
+        run.cleanup();
+    });
+});
 
 describe('checkYtDlpOutput', () => {
     const REJECTED = 'ERROR: [youtube] abc: Sign in to confirm you’re not a bot. This helps protect our community.';

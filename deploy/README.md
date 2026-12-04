@@ -157,10 +157,56 @@ server's settings alone: `.\deploy\deploy.ps1 -SkipEnv`.
 If Windows refuses to run scripts, allow your own once:
 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 
+### Home tunnel (no cookies needed)
+
+YouTube asks server IPs to "confirm you're not a bot" but not home connections, so the
+bot can reach YouTube through your home internet instead of relying on cookies, which
+expire within days. A machine at home keeps an SSH connection to the server that opens
+a SOCKS proxy there (`ssh -R`); the bot checks it every 30 seconds and sends yt-dlp
+through it while it's up (`YTDLP_PROXY` in `docker-compose.yml`), falling back to the
+cookies when it's down. Only yt-dlp uses it; Discord voice stays direct. It costs about
+60-70 MB of home upload per hour of new audio; cached tracks cost nothing.
+
+**(Windows)** From the Maestro folder, once:
+```powershell
+.\deploy\home-tunnel.ps1             # install (or repair) and start
+.\deploy\home-tunnel.ps1 -Status     # is it up?
+.\deploy\home-tunnel.ps1 -Uninstall  # stop it
+```
+It makes a key just for the tunnel (`~\.ssh\maestro_tunnel`), sets up a
+`maestro-tunnel` login on the server that can do nothing but open this proxy (no shell;
+it only listens on the Docker bridge, `172.17.0.1:1080`, which only this server's
+containers can reach), and adds a "Maestro home tunnel" scheduled task that keeps it
+up while you're logged in, reconnecting by itself.
+
+**Moving it to a Raspberry Pi** (or any always-on Linux box): copy the key pair to the
+Pi as `~/.ssh/maestro_tunnel` (or make a new one and run `home-tunnel.ps1` again to send
+its `.pub`; the server keeps only the newest key), run `.\deploy\home-tunnel.ps1
+-Uninstall` on the PC, then on the Pi save this as
+`/etc/systemd/system/maestro-tunnel.service` (replace `pi` and `SERVER_IP`):
+```ini
+[Unit]
+Description=Maestro home tunnel
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=pi
+ExecStart=/usr/bin/ssh -N -i /home/pi/.ssh/maestro_tunnel -o BatchMode=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o StrictHostKeyChecking=accept-new -R 172.17.0.1:1080 maestro-tunnel@SERVER_IP
+Restart=always
+RestartSec=15
+
+[Install]
+WantedBy=multi-user.target
+```
+and `sudo systemctl enable --now maestro-tunnel`.
+
 ### When YouTube downloads start failing
 
 The bot DMs you when YouTube starts rejecting its cookies (then at most every 6 hours
-until it's fixed). To fix it:
+until it's fixed). With the home tunnel set up, that only happens while the tunnel is
+down: turn on the PC (or Pi) that runs it, or check `.\deploy\home-tunnel.ps1 -Status`.
+Otherwise, or meanwhile, refresh the cookies:
 
 1. **(Windows)** Export fresh cookies as in step 2, point 1.
 2. **(Windows)** From the Maestro folder:

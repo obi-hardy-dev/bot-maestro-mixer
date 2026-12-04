@@ -8,6 +8,9 @@ import { GrowingFile, GrowingFileReader } from './GrowingFileReader';
 import logger from './logger';
 import { paths } from './paths';
 import { checkYtDlpOutput, cookieArgs, ytDlpPath } from './ytdlp';
+import { extractVideoId } from './youtubeUrl';
+
+export { cleanYouTubeUrl, extractVideoId } from './youtubeUrl';
 
 export interface VideoInfo {
     title: string;
@@ -74,12 +77,16 @@ export async function getVideoInfo(url: string): Promise<VideoInfo> {
         throw new Error(`Invalid YouTube URL: ${url}`);
 
     const cookies = cookieArgs();
-    const info = await youtubedl(url, {
+    // Just this video: on a playlist or Mix link (&list=...) yt-dlp would otherwise
+    // fetch every entry, which for a Mix never finishes
+    const info = await youtubedl(`https://www.youtube.com/watch?v=${videoId}`, {
         dumpSingleJson: true,
+        noPlaylist: true,
         noCheckCertificates: true,
         noWarnings: true,
         preferFreeFormats: true,
         ...(cookies.cookiesFile ? { cookies: cookies.cookiesFile } : {}),
+        ...(cookies.proxy ? { proxy: cookies.proxy } : {}),
     }).catch((error: { stderr?: string, message?: string }) => {
         checkYtDlpOutput(String(error?.stderr ?? error?.message ?? ''), false);
         throw error;
@@ -361,22 +368,6 @@ export async function getAudioSource(url: string): Promise<{ file: string } | { 
 /** Downloads a track ahead of time, so it starts without a wait when played. */
 export async function prefetchAudio(url: string): Promise<void> {
     await downloadAudio(url);
-}
-
-export function extractVideoId(url: string): string | null {
-    // Handle various YouTube URL formats
-    const patterns = [
-        /(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/|youtube\.com\/v\/)([a-zA-Z0-9_-]{11})/,
-        /^([a-zA-Z0-9_-]{11})$/, // Direct video ID
-    ];
-
-    for (const pattern of patterns) {
-        const match = url.match(pattern);
-        if (match)
-            return match[1];
-    }
-
-    return null;
 }
 
 export function isYouTubeUrl(url: string): boolean {

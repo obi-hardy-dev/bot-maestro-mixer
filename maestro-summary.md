@@ -4,7 +4,7 @@
 **Project Name:** maestro-bot (v0.1.0)
 **Type:** Discord Bot + embedded REST/WebSocket API
 **Purpose:** Discord bot for storytelling and ambient sound. It mixes a music playlist with layered, loopable sound effects into one voice stream. The companion dashboard is `../maestro-web`.
-**Last Updated:** 2026-11-16
+**Last Updated:** 2026-12-04
 
 ## Tech Stack
 
@@ -91,6 +91,9 @@ Maestro/
 - [x] Uploaded sound files (`src/SoundLibrary.ts`): anything ffmpeg can read (audio, or video with sound) is converted once to 48 kHz Opus in `.sounds/<uuid>.ogg` (~1 MB/min, ~20 ms to start); effect url `upload:<uuid>`. API `POST /effects/:guildId/upload?name=&loop=&volume=&fadeIn=&fadeOut=` (raw body), `/addeffect name: file:` in Discord. Limit `MAX_UPLOAD_MB` (default 100). Files are kept when an effect is removed, since scenes may still use them (2026-11-25)
 - [x] Server deploy (`deploy/`): Docker Compose (bot, web, Caddy HTTPS); `deploy/deploy.ps1` ships committed code + checked `prod.env` files over SSH (git bundles, no GitHub); `deploy/cookies.ps1` swaps in fresh YouTube cookies and tests them; the bot DMs the owner when YouTube rejects its cookies (2026-11-26)
 - [x] Playback starts while a track downloads: yt-dlp streams into `<id>.opus.part` and `GrowingFileReader` follows it into ffmpeg, so a new 10-hour track starts in ~2 s instead of after the full download (~105 s). Any number of listeners can follow one download; the finished file is cached as before; tracks being played jump ahead of queued prefetches (2026-11-26)
+- [x] Home tunnel instead of cookies (2026-12-04): YouTube's bot check blocks the server's IP (also Cloudflare WARP; PO tokens don't help; a browser signed in on the server gets signed out by Google within minutes), but a home connection needs no cookies. `deploy/home-tunnel.ps1` sets up a restricted `maestro-tunnel` SSH login on the server and a Windows scheduled task (starts at logon, reconnects itself) that keeps `ssh -R 172.17.0.1:1080` up: a SOCKS proxy only the server's containers can reach. The bot checks `YTDLP_PROXY` every 30 s and sends yt-dlp through it without cookies while it's up, falling back to `YTDLP_COOKIES` otherwise. README "Home tunnel" covers moving it to a Raspberry Pi (systemd unit)
+- [x] Title lookups and stored links use just `watch?v=<id>`: a Mix link (`&list=RD...&start_radio=1`) made `--dump-single-json` fetch the whole Mix and the title stayed "Loading..." forever. Playlist pages (`youtube.com/playlist?list=`) still import every track; URL helpers live in `src/utils/youtubeUrl.ts` (2026-12-04)
+- [ ] `tests/integration/youtube.test.ts` doesn't compile (imports the removed `getAudioStreamReliable`); fix before relying on `npm run test:integration`. Don't run YouTube network tests unasked: server traffic goes through the user's home connection
 - [x] Replaced deprecated `ephemeral` / `ready` (2026-11-17)
 - [x] Leaves an empty voice channel after a 2-minute grace period (`EMPTY_CHANNEL_TIMEOUT_MS`)
 - [x] ESLint (typescript-eslint + @stylistic) mirrors coding-styles; `npm run lint` / `lint:fix`. 9 `any` warnings left.
@@ -100,6 +103,7 @@ Maestro/
 ## Environment & Configuration
 - `DISCORD_TOKEN`, `DISCORD_CLIENT_ID`: required
 - `BOT_API_PORT` (default 3001), `BOT_API_SECRET`, `WEB_URL` (CORS origin, default http://localhost:3000)
+- `YTDLP_PROXY` (home tunnel, e.g. `socks5://host.docker.internal:1080`; used while it answers), `YTDLP_COOKIES` (fallback cookies.txt), `YTDLP_AUTO_UPDATE`
 - `.env.example`: missing
 - External binaries: yt-dlp (via youtube-dl-exec) and ffmpeg (ffmpeg-static)
 

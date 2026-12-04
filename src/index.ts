@@ -17,7 +17,7 @@ import { startApiServer } from './api/server';
 import { handleSoundboardButton, SOUNDBOARD_PREFIX, SoundboardTracker } from './Soundboard';
 import { blockedGuilds, handleOwnerCommand } from './OwnerCommands';
 import { soundLibrary } from './SoundLibrary';
-import { onCookieProblem, updateYtDlp } from './utils/ytdlp';
+import { onCookieProblem, updateYtDlp, watchProxy } from './utils/ytdlp';
 
 // How often uploads that nothing uses any more are deleted
 const UPLOAD_SWEEP_MS = 60 * 60 * 1000;
@@ -43,7 +43,10 @@ if (ownerId && !/^\d{17,20}$/.test(ownerId))
 
 const COOKIE_ALERT = [
     '**YouTube is rejecting Maestro’s cookies**, so new tracks can’t be downloaded (already cached ones still play).',
-    'Export fresh cookies from the throwaway account (deploy/README.md, step 2), then on your PC run:',
+    ...process.env.YTDLP_PROXY
+        ? ['The home tunnel is down, so Maestro fell back to cookies. Turn on the PC (or Pi) that runs it; downloads work again within a minute.',
+            'Or export fresh cookies from the throwaway account (deploy/README.md, step 2), then on your PC run:']
+        : ['Export fresh cookies from the throwaway account (deploy/README.md, step 2), then on your PC run:'],
     '```powershell\n.\\deploy\\cookies.ps1\n```',
 ].join('\n');
 
@@ -87,6 +90,7 @@ client.once('clientReady', async () => {
     sweepUploads();
     setInterval(sweepUploads, UPLOAD_SWEEP_MS).unref();
     updateYtDlp();
+    watchProxy();
 
     // Start the API server
     const apiPort = parseInt(process.env.BOT_API_PORT || '3001', 10);
