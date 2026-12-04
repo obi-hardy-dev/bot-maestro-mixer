@@ -23,9 +23,15 @@ services:
       DATA_DIR: /data
       BOT_API_PORT: "3001"
       WEB_URL: https://${MAESTRO_DOMAIN}
-      # YouTube blocks many server IPs; cookies from a throwaway account get past it
+      # YouTube blocks server IPs. Preferred: a SOCKS tunnel to your home connection,
+      # used whenever it's up (home-tunnel.ps1; README, "Home tunnel"). Fallback:
+      # cookies from a throwaway account (they expire within days).
+      YTDLP_PROXY: socks5://host.docker.internal:1080
       YTDLP_COOKIES: /secrets/cookies.txt
       YTDLP_AUTO_UPDATE: "true"
+    extra_hosts:
+      # The server itself, where the tunnel listens (on the Docker bridge, 172.17.0.1)
+      - host.docker.internal:host-gateway
     volumes:
       - maestro-data:/data
       - ./secrets:/secrets:ro

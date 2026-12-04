@@ -80,6 +80,7 @@ export async function getVideoInfo(url: string): Promise<VideoInfo> {
         noWarnings: true,
         preferFreeFormats: true,
         ...(cookies.cookiesFile ? { cookies: cookies.cookiesFile } : {}),
+        ...(cookies.proxy ? { proxy: cookies.proxy } : {}),
     }).catch((error: { stderr?: string, message?: string }) => {
         checkYtDlpOutput(String(error?.stderr ?? error?.message ?? ''), false);
         throw error;

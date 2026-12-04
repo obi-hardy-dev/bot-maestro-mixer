@@ -1,5 +1,6 @@
 import { spawn } from 'child_process';
 import { copyFileSync, existsSync, mkdtempSync, rmSync } from 'fs';
+import net from 'net';
 import os from 'os';
 import path from 'path';
 import logger from './logger';
@@ -13,15 +14,78 @@ export const ytDlpPath = (): string => path.join(
     process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp',
 );
 
+/** How often the YTDLP_PROXY tunnel is checked. */
+export const PROXY_CHECK_MS = 30 * 1000;
+const PROXY_CONNECT_TIMEOUT_MS = 3000;
+
+/** Whether the YTDLP_PROXY port answered its last check. */
+let proxyUp = false;
+
 /**
- * YouTube cookies for servers whose IP YouTube asks to "confirm you're not a bot".
- * YTDLP_COOKIES is the path to a Netscape cookies.txt exported from a logged-in
- * (throwaway) account. Each yt-dlp run gets its own copy, because yt-dlp writes
- * cookies back when it exits and parallel runs would otherwise clash.
+ * Checks whether the YTDLP_PROXY port accepts connections, and remembers the answer
+ * for cookieArgs. The proxy is a tunnel to a home connection, which YouTube doesn't
+ * challenge; while it's down, yt-dlp falls back to cookies. Logs when that changes.
+ */
+export async function checkProxy(): Promise<boolean> {
+    const proxy = process.env.YTDLP_PROXY;
+    let up = false;
+    if (proxy) {
+        let target: URL | undefined;
+        try {
+            target = new URL(proxy);
+        } catch {
+            logger.warn(`YTDLP_PROXY "${proxy}" isn't a URL (e.g. socks5://host.docker.internal:1080); ignoring it`);
+        }
+        if (target?.hostname && target.port)
+            up = await canConnect(target.hostname, Number(target.port));
+    }
+    if (up !== proxyUp)
+        logger.info(up
+            ? 'YouTube downloads go through the home tunnel (YTDLP_PROXY)'
+            : 'The home tunnel (YTDLP_PROXY) is down; YouTube downloads use cookies');
+    proxyUp = up;
+    return up;
+}
+
+/** Checks the proxy now and then every PROXY_CHECK_MS (YTDLP_PROXY set). */
+export function watchProxy(): void {
+    if (!process.env.YTDLP_PROXY)
+        return;
+    void checkProxy();
+    setInterval(() => void checkProxy(), PROXY_CHECK_MS).unref();
+}
+
+function canConnect(host: string, port: number): Promise<boolean> {
+    return new Promise(resolve => {
+        const socket = net.connect({ host, port });
+        const done = (ok: boolean) => {
+            socket.destroy();
+            resolve(ok);
+        };
+        socket.setTimeout(PROXY_CONNECT_TIMEOUT_MS, () => done(false));
+        socket.once('connect', () => done(true));
+        socket.once('error', () => done(false));
+    });
+}
+
+/**
+ * How yt-dlp gets past YouTube's "confirm you're not a bot" on a server's IP.
+ *
+ * Preferred: YTDLP_PROXY, a tunnel to a home connection (see deploy/README.md, "Home
+ * tunnel"), used while its last check passed. No cookies are sent then: a home IP
+ * doesn't need them, and stale ones would only trigger the cookie alert.
+ *
+ * Otherwise YTDLP_COOKIES, the path to a Netscape cookies.txt exported from a
+ * logged-in (throwaway) account. Each yt-dlp run gets its own copy, because yt-dlp
+ * writes cookies back when it exits and parallel runs would otherwise clash.
  *
  * Returns the extra arguments and a cleanup function to call when the run ends.
  */
-export function cookieArgs(): { args: string[], cookiesFile?: string, cleanup: () => void } {
+export function cookieArgs(): { args: string[], cookiesFile?: string, proxy?: string, cleanup: () => void } {
+    const proxy = process.env.YTDLP_PROXY;
+    if (proxy && proxyUp)
+        return { args: ['--proxy', proxy], proxy, cleanup: () => undefined };
+
     const source = process.env.YTDLP_COOKIES;
     if (!source)
         return { args: [], cleanup: () => undefined };
