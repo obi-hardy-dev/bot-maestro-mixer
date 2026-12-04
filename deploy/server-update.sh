@@ -24,6 +24,9 @@ case "$only" in
     bot|web) services=("$only") ;;
     *) echo "Unknown target: $only"; exit 1 ;;
 esac
+# The cookie browser lives in the bot repo and has no health check
+builds=("${services[@]}")
+if [ "$only" != web ]; then builds+=(browser); fi
 
 if [ "$only" != web ]; then update_repo Maestro ~/maestro.bundle; fi
 if [ "$only" != bot ]; then update_repo maestro-web ~/maestro-web.bundle; fi
@@ -40,7 +43,7 @@ for name in bot web; do
 done
 
 # One at a time: building both at once can run a 1 GB server out of memory
-for service in "${services[@]}"; do
+for service in "${builds[@]}"; do
     echo "Building $service..."
     docker compose build "$service"
 done

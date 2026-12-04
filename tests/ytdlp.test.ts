@@ -85,4 +85,27 @@ describe('cookieArgs', () => {
         // The original is untouched
         expect(fs.existsSync(source)).toBe(true);
     });
+
+    it('uses the newest of several configured files', () => {
+        const manual = path.join(dir, 'manual.txt');
+        const auto = path.join(dir, 'auto.txt');
+        fs.writeFileSync(manual, '# manual\n');
+        fs.writeFileSync(auto, '# auto\n');
+        fs.utimesSync(manual, new Date(1000), new Date(1000));
+        process.env.YTDLP_COOKIES = `${auto}, ${path.join(dir, 'missing.txt')},${manual}`;
+
+        const run = cookieArgs();
+        expect(fs.readFileSync(run.cookiesFile!, 'utf8')).toContain('auto');
+        run.cleanup();
+
+        fs.utimesSync(auto, new Date(500), new Date(500));
+        const next = cookieArgs();
+        expect(fs.readFileSync(next.cookiesFile!, 'utf8')).toContain('manual');
+        next.cleanup();
+    });
+
+    it('ignores the setting when none of the files exist', () => {
+        process.env.YTDLP_COOKIES = `${path.join(dir, 'a.txt')},${path.join(dir, 'b.txt')}`;
+        expect(cookieArgs().args).toEqual([]);
+    });
 });

@@ -157,10 +157,37 @@ server's settings alone: `.\deploy\deploy.ps1 -SkipEnv`.
 If Windows refuses to run scripts, allow your own once:
 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 
+### Automatic cookies
+
+Exported cookies stop working once YouTube rotates the session (here, within days). The
+`browser` service avoids re-exporting by hand: it keeps a real Chromium profile signed in
+to the throwaway account, opens YouTube for a minute every 6 hours (`REFRESH_HOURS` in
+`docker-compose.yml`), then writes the current cookies to the `browser-cookies` volume.
+The bot uses whichever is newer: that file or one sent with `cookies.ps1`.
+
+Sign in once (and again only if Google signs it out; the bot DMs you). The server has no
+screen, so the browser's window is shown in your own browser over an SSH tunnel:
+
+1. Deploy as usual (`.\deploy\deploy.ps1`); that builds and starts `browser`.
+2. **(Windows)** From the Maestro folder:
+   ```powershell
+   .\deploy\browser-signin.ps1
+   ```
+   `http://localhost:6080` opens with the server's Chromium in it. Sign in to the
+   **throwaway** Google account (Google may ask for a phone or recovery check, since the
+   sign-in comes from a server), check YouTube shows the account, then close that
+   Chromium window with its X (top right). The script exports the cookies and checks
+   YouTube accepts them.
+
+Check on it with `docker compose logs browser`: each refresh logs "Exported fresh
+cookies", or "NOT SIGNED IN" when it needs you. The tunnel and port 6080 exist only
+while the sign-in script runs, and only on the server's localhost. The `browser-profile`
+volume holds a signed-in session: treat it like a password.
+
 ### When YouTube downloads start failing
 
 The bot DMs you when YouTube starts rejecting its cookies (then at most every 6 hours
-until it's fixed). To fix it:
+until it's fixed). First try `.\deploy\browser-signin.ps1` (above). Or by hand:
 
 1. **(Windows)** Export fresh cookies as in step 2, point 1.
 2. **(Windows)** From the Maestro folder:

@@ -23,14 +23,30 @@ services:
       DATA_DIR: /data
       BOT_API_PORT: "3001"
       WEB_URL: https://${MAESTRO_DOMAIN}
-      # YouTube blocks many server IPs; cookies from a throwaway account get past it
-      YTDLP_COOKIES: /secrets/cookies.txt
+      # YouTube blocks many server IPs; cookies from a throwaway account get past it.
+      # The newest of: the browser service's automatic export, a file from cookies.ps1
+      YTDLP_COOKIES: /browser-cookies/cookies.txt,/secrets/cookies.txt
       YTDLP_AUTO_UPDATE: "true"
     volumes:
       - maestro-data:/data
       - ./secrets:/secrets:ro
+      - browser-cookies:/browser-cookies:ro
     restart: unless-stopped
     mem_limit: 1g
+    logging: *logging
+
+  # Keeps the throwaway account signed in and re-exports its cookies every few hours.
+  # Sign in once from your PC with deploy\browser-signin.ps1 (README, "Automatic cookies").
+  browser:
+    build: ./browser
+    environment:
+      REFRESH_HOURS: "6"
+    volumes:
+      - browser-profile:/profile
+      - browser-cookies:/cookies
+    restart: unless-stopped
+    # Chromium only runs for about a minute per refresh; idle, this is a sleeping shell
+    mem_limit: 768m
     logging: *logging
 
   web:
@@ -68,6 +84,9 @@ services:
 volumes:
   # Scenes, uploads and the download cache. Back up scenes/ and sounds/.
   maestro-data:
+  # The browser's signed-in profile (treat like a password) and its exported cookies
+  browser-profile:
+  browser-cookies:
   # HTTPS certificates
   caddy-data:
   caddy-config:
